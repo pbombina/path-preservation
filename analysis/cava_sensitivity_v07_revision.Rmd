@@ -1001,7 +1001,7 @@ path at the 10% threshold (`r n_lin_hi` cells) runs along the main axis of clust
 is shown with its 10% per-segment band (`r n_cyc_hi` cells). The first two principal components explain 78% of the variance in the
 cyclic data but only 25% in the path data. Neither figure shows that a reference path is planar.
 
-```{r fig1-reference, fig.width=12, fig.height=5.6, out.width="100%", fig.cap="Reference structures, shown in the first two principal components of their own data. (A) PC1-defined reference path in CAVA cluster 6 (CITE-seq, 51 proteins) at the 10\\% threshold. Grey: all 3,096 cluster cells; coloured line: the ordered reference path, from its PC1 minimum (dark purple) to its PC1 maximum (yellow). (B) PH-derived reference cycle in the B-cell CyTOF data (456 cells, 18 proteins). Grey: all cells; black polygon with open circles: the 15-node representative cycle; green points: cells of the 10\\% per-segment band."}
+```{r fig1-reference, fig.width=7, fig.height=3.27, out.width="100%", fig.cap="Reference structures, shown in the first two principal components of their own data. (A) PC1-defined reference path in CAVA cluster 6 (CITE-seq, 51 proteins) at the 10\\% threshold. Grey: all 3,096 cluster cells; coloured line: the ordered reference path, from its PC1 minimum (dark purple) to its PC1 maximum (yellow). (B) PH-derived reference cycle in the B-cell CyTOF data (456 cells, 18 proteins). Grey: all cells; black polygon with open circles: the 15-node representative cycle; green points: cells of the 10\\% per-segment band."}
 par(mfrow = c(1, 2), mar = c(4.5, 4.5, 2.5, 1))
 
 S <- spca@scores[, 1:2]
@@ -1029,12 +1029,12 @@ colour but fold them back on each other, bringing distant parts of the path toge
 NNP and the feature-selection methods (PFA, FOSMOD) have the most self-crossings
 (`CrossingNorm`, Table S2), so their colours mix across the whole path.
 
-```{r fig2-linear-paths, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="The PC1-defined reference path (10\\% threshold) in each of the 16 two-dimensional embeddings of CAVA cluster 6. Grey: all cluster cells. The path is drawn by joining consecutive path cells in their original PC1 order and is coloured from start (PC1 minimum, dark purple) to end (PC1 maximum, yellow), so mixed colours indicate loss of ordering. Axes are the two embedding coordinates and are not comparable across panels."}
+```{r fig2-linear-paths, fig.width=7, fig.height=7.35, out.width="100%", fig.cap="The PC1-defined reference path (10\\% threshold) in each of the 16 two-dimensional embeddings of CAVA cluster 6. Grey: all cluster cells. The path is drawn by joining consecutive path cells in their original PC1 order and is coloured from start (PC1 minimum, dark purple) to end (PC1 maximum, yellow), so mixed colours indicate loss of ordering. Axes are the two embedding coordinates and are not comparable across panels."}
 opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
 n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
 for (tag in tags) {
   Y <- projects[[tag]]$Y; W <- Y[idex, ]
-  plot(Y, col = "grey60", pch = 16, cex = 0.3, main = tag,
+  plot(Y, col = "grey60", pch = 16, cex = 0.18, main = tag,
        xlab = "", ylab = "", xaxt = "n", yaxt = "n")
   segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = gcol, lwd = 1.6)
 }
@@ -1069,15 +1069,15 @@ linear and distance-preserving embeddings. This describes the drawing, not the h
 embeddings (LAPEIG, DVE). In UMAP and t-SNE it spans separated groups of cells. It collapses
 or zigzags under LPP and the feature-selection methods.
 
-```{r fig3-cyclic-overlay, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="The PH-derived reference cycle (15-node baseline) in each of the 16 two-dimensional embeddings of the B-cell data. Grey: all 456 cells. The cycle is drawn by joining consecutive nodes in their order around the cycle, closing the last node to the first, and is coloured from start (dark purple) to end (yellow); the start and direction are arbitrary. Mixed colours or crossing edges indicate loss of the cyclic ordering. Axes are the two embedding coordinates and are not comparable across panels."}
+```{r fig3-cyclic-overlay, fig.width=7, fig.height=7.35, out.width="100%", fig.cap="The PH-derived reference cycle (15-node baseline) in each of the 16 two-dimensional embeddings of the B-cell data. Grey: all 456 cells. The cycle is drawn by joining consecutive nodes in their order around the cycle, closing the last node to the first, and is coloured from start (dark purple) to end (yellow); the start and direction are arbitrary. Mixed colours or crossing edges indicate loss of the cyclic ordering. Axes are the two embedding coordinates and are not comparable across panels."}
 opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
 nc <- length(cyc_loop_idx); ccol <- hcl.colors(nc, "viridis")
 for (m in cyc_methods_list) {
   Y <- cyc_emb[[m]]; W <- Y[cyc_loop_idx, , drop = FALSE]; W2 <- W[c(2:nc, 1), , drop = FALSE]
-  plot(Y, col = "grey60", pch = 16, cex = 0.45, main = m,
+  plot(Y, col = "grey60", pch = 16, cex = 0.3, main = m,
        xlab = "", ylab = "", xaxt = "n", yaxt = "n")
   segments(W[, 1], W[, 2], W2[, 1], W2[, 2], col = ccol, lwd = 2.2)
-  points(W, pch = 21, bg = ccol, col = "black", cex = 1.1)
+  points(W, pch = 21, bg = ccol, col = "black", cex = 0.9)
 }
 mtext("Cycle colour: start (dark purple) to end (yellow) around the 15 nodes",
       side = 1, outer = TRUE, line = 1, cex = 0.9)
@@ -1180,7 +1180,7 @@ kable(t3df, row.names = FALSE, booktabs = TRUE,
   kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
 ```
 
-```{r fig4-rank-stability, fig.width=12.5, fig.height=6.5, out.width="100%", fig.cap="Position of each DR method among the 16 methods (1 = best scale-aligned composite rank) at every reference density, for the PC1-defined reference path (left; 1–10\\% of cells nearest PC1) and the PH-derived reference cycle (right; 15-node baseline and 1–10\\% per-segment bands). Rows are ordered by mean composite rank on the linear path. Method families in parentheses: LP, linear projection; DP, distance preserving; SG, spectral graph; DF, diffusion; NE, neighbour embedding; FS, feature selection. The last column of each panel gives the range and SD of each method's positions across densities."}
+```{r fig4-rank-stability, fig.width=7, fig.height=4.6, out.width="100%", fig.cap="Position of each DR method among the 16 methods (1 = best scale-aligned composite rank) at every reference density, for the PC1-defined reference path (left; 1–10\\% of cells nearest PC1) and the PH-derived reference cycle (right; 15-node baseline and 1–10\\% per-segment bands). Rows are ordered by mean composite rank on the linear path. Method families in parentheses: LP, linear projection; DP, distance preserving; SG, spectral graph; DF, diffusion; NE, neighbour embedding; FS, feature selection. The last column of each panel gives the range and SD of each method's positions across densities."}
 pos_all <- rbind(lin_pos, cyc_pos)
 rng4 <- do.call(rbind, lapply(split(pos_all, paste(pos_all$Topology, pos_all$Method)), function(d)
   data.frame(Method = d$Method[1], Level = "Range (SD)", Composite = NA, Position = NA, Topology = d$Topology[1],
@@ -1194,14 +1194,14 @@ lab <- setNames(paste0(row_order, " (", family_df$Code[match(row_order, family_d
 pos_all$Row <- factor(lab[pos_all$Method], levels = rev(lab))
 ggplot(pos_all, aes(Level, Row, fill = Position)) +
   geom_tile(colour = "white") +
-  geom_text(aes(label = Label, colour = !is.na(Position) & Position > 8), size = 2.3, lineheight = 0.8, show.legend = FALSE) +
+  geom_text(aes(label = Label, colour = !is.na(Position) & Position > 8), size = 2.2, lineheight = 0.75, show.legend = FALSE) +
   scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "black")) +
   scale_fill_viridis_c(direction = -1, name = "Position\n(1 = best)", breaks = c(1, 4, 8, 12, 16), na.value = "white") +
   facet_grid(~ Topology, scales = "free_x", space = "free_x") +
   labs(x = "Reference density", y = NULL) +
-  theme_minimal(base_size = 11) +
+  theme_minimal(base_size = 8) +
   theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.text = element_text(face = "bold"))
+        legend.key.height = grid::unit(0.5, "cm"), strip.text = element_text(face = "bold"))
 ```
 
 ## Density compared with other sources of variation
@@ -1512,20 +1512,21 @@ if (!knitr::is_latex_output()) { cap_n$f <- 0; cap_n$t <- 0; cap_n$pre <- "S" }
 
 ## PC1-defined reference path: supplementary figures and tables {-}
 
-```{r figS1-cluster, fig.width=12, fig.height=6, out.width="100%", fig.cap="Context of the linear test structure. (A) UMAP of all CAVA CD4$^+$ T cells coloured by Seurat cluster; numbers mark cluster centroids. (B) PCA of cluster 6 (3,096 cells, 51 proteins, re-centred), coloured by four Mercator sub-clusters."}
+```{r figS1-cluster, fig.width=7, fig.height=3.5, out.width="100%", fig.cap="Context of the linear test structure. (A) UMAP of all CAVA CD4$^+$ T cells coloured by Seurat cluster; numbers mark cluster centroids. (B) PCA of cluster 6 (3,096 cells, 51 proteins, re-centred), coloured by four Mercator sub-clusters."}
 par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
 plot(Sumap, pch = ".", col = pal[Sclusters], cex = 1.5, xlab = "UMAP 1", ylab = "UMAP 2")
 text(agg, labels = levels(Sclusters), font = 2, cex = 1.2)
 mtext("A", side = 3, line = 1, adj = -0.1, cex = 1.5, font = 2)
-plot(spca, split = as.factor(merc$clusters), col = pal, main = "")
+merc_pal <- c("#E69F00", "#0072B2", "#009E73", "#CC79A7")
+plot(spca, split = as.factor(merc$clusters), col = merc_pal, main = "")
 mtext("B", side = 3, line = 1, adj = -0.1, cex = 1.5, font = 2)
 ```
 
-```{r figS3-projections, fig.width=12, fig.height=12, out.width="100%", fig.cap="Two-dimensional embeddings of cluster 6 by each DR method, coloured by Mercator sub-cluster (as in Figure S1B)."}
-colvec <- merc$palette[merc$clusters]
+```{r figS3-projections, fig.width=7, fig.height=7, out.width="100%", fig.cap="Two-dimensional embeddings of cluster 6 by each DR method, coloured by Mercator sub-cluster (as in Figure S1B)."}
+colvec <- c("#E69F00", "#0072B2", "#009E73", "#CC79A7")[as.integer(as.factor(merc$clusters))]
 opar <- par(mfrow = c(4, 4), mar = c(2, 1, 2, 1), bg = "white")
 for (tag in tags) {
-  plot(projects[[tag]]$Y, col = colvec, main = tag, pch = 16, cex = 0.5,
+  plot(projects[[tag]]$Y, col = colvec, main = tag, pch = 16, cex = 0.3,
        xlab = "", ylab = "", xaxt = "n", yaxt = "n")
 }
 par(opar)
@@ -1557,18 +1558,19 @@ long_df$metric <- factor(long_df$metric, levels = present_metrics)
 long_df <- long_df[is.finite(long_df$value), ]
 
 method_levels  <- lin_sum$Method
-method_palette <- setNames(rainbow(length(method_levels), alpha = 0.9), method_levels)
+method_palette <- setNames(rep(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000"), 2)[seq_along(method_levels)], method_levels)
+method_shapes  <- setNames(c(16, 17, 15, 18, 1, 2, 0, 5, 3, 4, 8, 6, 7, 9, 10, 12)[seq_along(method_levels)], method_levels)
 ```
 
-```{r figS4-lin-curves, fig.width=13, fig.height=12, out.width="100%", fig.cap="PC1-defined reference path: value of each metric (panel) against the quantile threshold, one line per DR method. Methods in the legend are ordered from best to worst mean composite rank."}
+```{r figS4-lin-curves, fig.width=7, fig.height=6.46, out.width="100%", fig.cap="PC1-defined reference path: value of each metric (panel) against the quantile threshold, one line per DR method. Methods in the legend are ordered from best to worst mean composite rank."}
 long_df$Method <- factor(long_df$Method, levels = method_levels)
-ggplot(long_df, aes(pct * 100, value, color = Method)) +
-  geom_line(alpha = 0.85) + geom_point(size = 1) +
+ggplot(long_df, aes(pct * 100, value, color = Method, shape = Method)) +
+  geom_line(alpha = 0.85, linewidth = 0.35) + geom_point(size = 0.9) +
   facet_wrap(~ metric, scales = "free_y") +
   scale_x_continuous(breaks = pct_grid * 100) +
-  scale_color_manual(values = method_palette) +
-  labs(x = "Quantile threshold (% of cells nearest PC1)", y = "Metric value", color = "DR method") +
-  theme_bw(base_size = 10)
+  scale_color_manual(values = method_palette) + scale_shape_manual(values = method_shapes) +
+  labs(x = "Quantile threshold (% of cells nearest PC1)", y = "Metric value", color = "DR method", shape = "DR method") +
+  theme_bw(base_size = 8) + theme(legend.key.height = grid::unit(0.35, "cm"))
 ```
 
 ```{r tblS4-lin-shift}
@@ -1618,13 +1620,13 @@ kable(data.frame(Rank = seq_len(nrow(method_sens)), Method = method_sens$Method,
   kable_styling(latex_options = c("HOLD_position"), font_size = 9)
 ```
 
-```{r figS5-lin-sens-bar, fig.width=8, fig.height=6, fig.cap="PC1-defined reference path: overall sensitivity of each method to the threshold (Table S6). Lower values are more stable. Colours match Figure S3."}
+```{r figS5-lin-sens-bar, fig.width=7, fig.height=5.25, fig.cap="PC1-defined reference path: overall sensitivity of each method to the threshold (Table S6). Lower values are more stable. Colours match Figure S3."}
 method_sens$Method <- factor(method_sens$Method, levels = method_sens$Method)
 ggplot(method_sens, aes(Method, OverallSensitivity, fill = Method)) +
   geom_col() + coord_flip() +
   scale_fill_manual(values = method_palette, guide = "none") +
   labs(x = NULL, y = "Overall sensitivity (mean rescaled SD)") +
-  theme_bw(base_size = 11)
+  theme_bw(base_size = 9)
 ```
 
 ```{r rank-long-lin, include=FALSE}
@@ -1657,17 +1659,17 @@ draw_beans <- function(lm, palette, main) {
 }
 ```
 
-```{r figS6-lin-bean, fig.width=9, fig.height=7, fig.cap="PC1-defined reference path: distribution of per-metric dense ranks for each method, pooled over the 12 metrics and 10 thresholds. Black bar: mean (the composite rank averaged over thresholds). Methods sorted by mean rank, best at top."}
+```{r figS6-lin-bean, fig.width=7, fig.height=5.44, fig.cap="PC1-defined reference path: distribution of per-metric dense ranks for each method, pooled over the 12 metrics and 10 thresholds. Black bar: mean (the composite rank averaged over thresholds). Methods sorted by mean rank, best at top."}
 draw_beans(long_metrics, method_palette, "")
 ```
 
 ## PH-derived reference cycle: supplementary figures and tables {-}
 
-```{r figS6-cyc-types, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="Two-dimensional embeddings of the B-cell data by each DR method, coloured by B-cell type: early (proliferating) B cells (orange, SPADE node 108) and mature (quiescent) B cells (blue, SPADE node 7)."}
+```{r figS6-cyc-types, fig.width=7, fig.height=7.35, out.width="100%", fig.cap="Two-dimensional embeddings of the B-cell data by each DR method, coloured by B-cell type: early (proliferating) B cells (orange, SPADE node 108) and mature (quiescent) B cells (blue, SPADE node 7)."}
 type_col <- ifelse(cyc_cell_type == "Early", "#E69F00", "#0072B2")
 opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
 for (m in cyc_methods_list) {
-  plot(cyc_emb[[m]], col = type_col, pch = 16, cex = 0.5, main = m,
+  plot(cyc_emb[[m]], col = type_col, pch = 16, cex = 0.35, main = m,
        xlab = "", ylab = "", xaxt = "n", yaxt = "n")
 }
 par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
@@ -1711,17 +1713,18 @@ cyc_long_df <- do.call(rbind, lapply(cyc_metric_cols, function(mm) {
 cyc_long_df$metric <- factor(cyc_long_df$metric, levels = cyc_metric_cols)
 cyc_long_df <- cyc_long_df[is.finite(cyc_long_df$value), ]
 cyc_method_levels  <- cyc_sum$Method
-cyc_method_palette <- setNames(rainbow(length(cyc_method_levels), alpha = 0.9), cyc_method_levels)
+cyc_method_palette <- setNames(rep(c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000"), 2)[seq_along(cyc_method_levels)], cyc_method_levels)
+cyc_method_shapes  <- setNames(c(16, 17, 15, 18, 1, 2, 0, 5, 3, 4, 8, 6, 7, 9, 10, 12)[seq_along(cyc_method_levels)], cyc_method_levels)
 ```
 
-```{r figS7-cyc-curves, fig.width=14, fig.height=11, out.width="100%", fig.cap="PH-derived reference cycle: value of each metric (panel) against the number of ordered path points (15-node baseline, then 1–10\\% per-segment bands; see Table S7), one line per DR method. Methods in the legend are ordered from best to worst mean composite rank on the cycle."}
+```{r figS7-cyc-curves, fig.width=7, fig.height=5.5, out.width="100%", fig.cap="PH-derived reference cycle: value of each metric (panel) against the number of ordered path points (15-node baseline, then 1–10\\% per-segment bands; see Table S7), one line per DR method. Methods in the legend are ordered from best to worst mean composite rank on the cycle."}
 cyc_long_df$Method <- factor(cyc_long_df$Method, levels = cyc_method_levels)
-ggplot(cyc_long_df, aes(n_points, value, color = Method)) +
-  geom_line(alpha = 0.85) + geom_point(size = 1) +
+ggplot(cyc_long_df, aes(n_points, value, color = Method, shape = Method)) +
+  geom_line(alpha = 0.85, linewidth = 0.35) + geom_point(size = 0.9) +
   facet_wrap(~ metric, scales = "free_y") +
-  scale_color_manual(values = cyc_method_palette) +
-  labs(x = "Number of ordered path points", y = "Metric value", color = "DR method") +
-  theme_bw(base_size = 9)
+  scale_color_manual(values = cyc_method_palette) + scale_shape_manual(values = cyc_method_shapes) +
+  labs(x = "Number of ordered path points", y = "Metric value", color = "DR method", shape = "DR method") +
+  theme_bw(base_size = 8) + theme(legend.key.height = grid::unit(0.35, "cm"))
 ```
 
 ```{r tblS11-S12-cyc-shift}
@@ -1781,7 +1784,7 @@ kable(data.frame(Rank = seq_len(nrow(cyc_method_sens)), Method = cyc_method_sens
   kable_styling(latex_options = c("HOLD_position"), font_size = 9)
 ```
 
-```{r figS8-cyc-bean, fig.width=9, fig.height=7, fig.cap="PH-derived reference cycle: distribution of per-metric dense ranks for each method, pooled over the 12 cyclic metrics and 11 density levels. Black bar: mean. Methods sorted by mean rank, best at top. Colours match Figure S7."}
+```{r figS8-cyc-bean, fig.width=7, fig.height=5.44, fig.cap="PH-derived reference cycle: distribution of per-metric dense ranks for each method, pooled over the 12 cyclic metrics and 11 density levels. Black bar: mean. Methods sorted by mean rank, best at top. Colours match Figure S7."}
 cyc_individual_rank_cols <- grep("^Rank_(?!Composite)", names(cyc_rank_df), value = TRUE, perl = TRUE)
 cyc_long_metrics <- reshape(cyc_rank_df[, c("Method", "Level", cyc_individual_rank_cols)],
                             idvar = c("Method", "Level"), varying = cyc_individual_rank_cols,
@@ -1792,17 +1795,17 @@ cyc_long_metrics$Method <- factor(cyc_long_metrics$Method, levels = rev(cro$Meth
 draw_beans(cyc_long_metrics, cyc_method_palette, "")
 ```
 
-```{r figS9-cyc-grids, fig.width=12, fig.height=12.6, out.width="100%", fig.cap=sprintf("PH-derived reference cycle projected into each embedding at density level %s. Grey: all cells. Points: path cells coloured by arc position around the cycle on a cyclic hue scale (red at the start, returning to red after one full turn); dark grey line: the closed path in cycle order.", names(cyc_levels_q))}
+```{r figS9-cyc-grids, fig.width=7, fig.height=7.35, out.width="100%", fig.cap=sprintf("PH-derived reference cycle projected into each embedding at density level %s. Grey: all cells. Points: path cells coloured by arc position around the cycle on a cyclic colour scale (blue at the start, through yellow, orange and purple, returning to blue after one full turn); dark grey line: the closed path in cycle order.", names(cyc_levels_q))}
 for (lev in names(cyc_levels_q)) {
   ord <- cyc_build_ordered_path(cyc_levels_q[[lev]])
-  hue <- hsv((seq_along(ord) - 1) / length(ord), 0.85, 0.85)
+  hue <- colorRampPalette(c("#0072B2", "#56B4E9", "#F0E442", "#E69F00", "#D55E00", "#882255", "#0072B2"))(length(ord) + 1)[seq_along(ord)]   # cyclic, no red/green
   opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(0, 0, 2, 0), bg = "white")
   for (m in cyc_methods_list) {
     Y <- cyc_emb[[m]]; W <- Y[ord, , drop = FALSE]
-    plot(Y, col = "grey60", pch = 16, cex = 0.4, main = m,
+    plot(Y, col = "grey60", pch = 16, cex = 0.25, main = m,
          xlab = "", ylab = "", xaxt = "n", yaxt = "n")
     polygon(W, border = "grey20", lwd = 0.8)
-    points(W, pch = 16, cex = 0.8, col = hue)
+    points(W, pch = 16, cex = 0.6, col = hue)
   }
   mtext(sprintf("Density level %s (n = %d)", lev, length(ord)), outer = TRUE, cex = 1.1, font = 2)
   par(opar)
@@ -1850,18 +1853,18 @@ their mean arc positions differed by `r f2(gate_sens$d[1], 2)` and `r f2(gate_se
 the cycle at cyclin B thresholds of 0.3 and 0.5, and by `r f2(gate_sens$d[3], 2)` at 0.75, where
 only `r gate_sens$nG2[3]` cells were gated G2. No M-phase cells fell in the 10% band.
 
-```{r figS20-markers, fig.width=13, fig.height=6.2, out.width="100%", fig.cap="Protein expression against arc position around the PH-derived reference cycle (10\\% band cells). Orange: early (proliferating) B cells; blue: mature B cells. Black curve: periodic two-harmonic fit. The top row shows the phase-specific markers in their expected order through the cell cycle (pRb, G1/S; cyclin A and PCNA, S; pCDK1 and cyclin B, G2; pH3, M). The bottom row shows DNA content, the proliferation marker Ki-67, p21 and the surface protein CD99. Arc position 0 = 1; its start and direction are arbitrary. Panel titles give $R^2$ and the BH-adjusted permutation $q$ (Table S15)."}
+```{r figS20-markers, fig.width=7, fig.height=3.34, out.width="100%", fig.cap="Protein expression against arc position around the PH-derived reference cycle (10\\% band cells). Orange: early (proliferating) B cells; blue: mature B cells. Black curve: periodic two-harmonic fit. The top row shows the phase-specific markers in their expected order through the cell cycle (pRb, G1/S; cyclin A and PCNA, S; pCDK1 and cyclin B, G2; pH3, M). The bottom row shows DNA content, the proliferation marker Ki-67, p21 and the surface protein CD99. Arc position 0 = 1; its start and direction are arbitrary. Panel titles give $R^2$ and the BH-adjusted permutation $q$ (Table S15)."}
 show_mk <- c("pRb", "CycA", "PCNA", "pCDK1", "CycB", "pH3", "DNA-2", "Ki-67", "p21", "CD99")
 mk_col  <- ifelse(cyc_cell_type[mk_keep] == "Early", "#E69F00", "#0072B2")
-opar <- par(mfrow = c(2, 5), mar = c(4, 4, 2.6, 0.8), oma = c(2, 0, 0, 0))
+opar <- par(mfrow = c(2, 5), mar = c(4, 4, 3.4, 0.6), oma = c(2, 0, 0, 0))
 for (g in show_mk) {
   y   <- cyc_data_hd[mk_keep, g]
   fit <- harm(grid01) %*% .lm.fit(harm(mk_theta), y)$coefficients
   plot(mk_theta, y, pch = 16, cex = 0.6, col = mk_col, xlim = c(0, 1),
        xlab = "Arc position", ylab = "Expression",
-       main = sprintf("%s  (R2 = %.2f, q %s)", g, mk_get(g, "R2"),
+       main = sprintf("%s\n(R2 = %.2f, q %s)", g, mk_get(g, "R2"),
                       ifelse(mk_get(g, "q") < 0.001, "< 0.001", sprintf("= %.3f", mk_get(g, "q")))),
-       cex.main = 0.95)
+       cex.main = 0.85)
   lines(grid01, fit, lwd = 2.2)
 }
 par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
@@ -1910,12 +1913,12 @@ kable(tae_print, row.names = FALSE, booktabs = TRUE, format = kfmt, escape = FAL
   kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
 ```
 
-```{r figS21-topoae, fig.width=12, fig.height=6.4, out.width="100%", fig.cap="Topological autoencoder (TopoAE) and separately configured plain autoencoder (AE), seed 1. Top: PC1-defined reference path (10\\% threshold), coloured from start (dark purple) to end (yellow) as in Figure 2. Bottom: PH-derived reference cycle (15-node baseline), coloured from start to end as in Figure 3."}
+```{r figS21-topoae, fig.width=7, fig.height=3.73, out.width="100%", fig.cap="Topological autoencoder (TopoAE) and separately configured plain autoencoder (AE), seed 1. Top: PC1-defined reference path (10\\% threshold), coloured from start (dark purple) to end (yellow) as in Figure 2. Bottom: PH-derived reference cycle (15-node baseline), coloured from start to end as in Figure 3."}
 opar <- par(mfrow = c(2, 2), mar = c(1, 1, 2.2, 1), bg = "white")
 n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
 for (mt in tae_meths) {
   Y <- read_emb("linear", mt, 1); W <- Y[idex, ]
-  plot(Y, col = "grey60", pch = 16, cex = 0.3, xaxt = "n", yaxt = "n", xlab = "", ylab = "",
+  plot(Y, col = "grey60", pch = 16, cex = 0.2, xaxt = "n", yaxt = "n", xlab = "", ylab = "",
        main = sprintf("%s, PC1-defined path", ifelse(mt == "TOPOAE", "TopoAE", "AE")))
   segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = gcol, lwd = 1.6)
 }
@@ -1925,7 +1928,7 @@ for (mt in tae_meths) {
   plot(Y, col = "grey60", pch = 16, cex = 0.45, xaxt = "n", yaxt = "n", xlab = "", ylab = "",
        main = sprintf("%s, PH-derived cycle", ifelse(mt == "TOPOAE", "TopoAE", "AE")))
   segments(W[, 1], W[, 2], W2[, 1], W2[, 2], col = ccol, lwd = 2.2)
-  points(W, pch = 21, bg = ccol, col = "black", cex = 1.1)
+  points(W, pch = 21, bg = ccol, col = "black", cex = 0.9)
 }
 par(opar)
 ```
@@ -1996,7 +1999,7 @@ kable(data.frame(x$Distortion, f2(x$SpatDistSpear), f2(x$RadSpreadPres), f2(x$Se
   kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
 ```
 
-```{r figS22-metric-cor, fig.width=12, fig.height=5.8, out.width="100%", fig.cap="Redundancy between metrics: Spearman correlation between the per-metric ranks of the 16 methods, averaged over densities (scale-aligned scores). Positive values mean that two metrics tend to favour the same methods."}
+```{r figS22-metric-cor, fig.width=7, fig.height=3.38, out.width="100%", fig.cap="Redundancy between metrics: Spearman correlation between the per-metric ranks of the 16 methods, averaged over densities (scale-aligned scores). Positive values mean that two metrics tend to favour the same methods."}
 mc2 <- readRDS("revision2/out/metric_cor.rds")
 cd <- do.call(rbind, lapply(names(mc2), function(k) { x <- mc2[[k]]
   rownames(x) <- colnames(x) <- sub("ContactCirc", "Contact", colnames(x))
@@ -2004,13 +2007,13 @@ cd <- do.call(rbind, lapply(names(mc2), function(k) { x <- mc2[[k]]
              A = rep(rownames(x), ncol(x)), B = rep(colnames(x), each = nrow(x)), rho = as.vector(x)) }))
 cd$A <- factor(cd$A, unique(cd$A)); cd$B <- factor(cd$B, rev(levels(cd$A)))
 ggplot(cd, aes(A, B, fill = rho)) + geom_tile(colour = "white") +
-  geom_text(aes(label = sprintf("%.1f", rho)), size = 2.4) +
+  geom_text(aes(label = sprintf("%.1f", rho)), size = 2.1) +
   scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", limits = c(-1, 1), name = "Spearman\ncorrelation") +
   facet_wrap(~ Structure, scales = "free") + labs(x = NULL, y = NULL) +
-  theme_minimal(base_size = 10) + theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank())
+  theme_minimal(base_size = 8) + theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank())
 ```
 
-```{r figS23-closeups, fig.width=12, fig.height=8.2, out.width="100%", fig.cap="Enlarged views of selected embeddings. Top: PC1-defined reference path (10\\% threshold). Bottom: PH-derived reference cycle (15-node baseline). Colours as in Figures 2 and 3. Each panel is cropped to the path cells."}
+```{r figS23-closeups, fig.width=7, fig.height=4.78, out.width="100%", fig.cap="Enlarged views of selected embeddings. Top: PC1-defined reference path (10\\% threshold). Bottom: PH-derived reference cycle (15-node baseline). Colours as in Figures 2 and 3. Each panel is cropped to the path cells."}
 opar <- par(mfrow = c(2, 3), mar = c(1, 1, 2.2, 1), bg = "white")
 n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
 for (tag in c("MDS", "UMAP", "LPP")) {
