@@ -1,0 +1,2034 @@
+---
+title: "Sensitivity of Path-Preservation Rankings to Reference-Path Density and Embedding Scale Under Dimensionality Reduction: A Case Study in Low-Dimensional Single-Cell Protein Data"
+author:
+  - Polina Bombina^[Department of Biostatistics, Data Science, and Epidemiology, Georgia Cancer Center at Augusta University, Augusta, GA 30912 USA]
+  - Kevin R. Coombes^[Department of Biostatistics, Data Science, and Epidemiology, Georgia Cancer Center at Augusta University, Augusta, GA 30912 USA]
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: false
+    number_sections: true
+    fig_caption: true
+    keep_tex: false
+    latex_engine: pdflatex
+  word_document:
+    toc: false
+    fig_caption: true
+header-includes:
+  - \usepackage{textcomp}
+  - \usepackage{amssymb}
+  - \usepackage{booktabs}
+  - \usepackage{newunicodechar}
+  - \newunicodechar{—}{\textemdash}
+  - \newunicodechar{–}{\textendash}
+  - \newunicodechar{×}{\ensuremath{\times}}
+  - \newunicodechar{≤}{\ensuremath{\leq}}
+  - \newunicodechar{≥}{\ensuremath{\geq}}
+  - \newunicodechar{→}{\ensuremath{\rightarrow}}
+  - \newunicodechar{Δ}{\ensuremath{\Delta}}
+  - \newunicodechar{−}{\ensuremath{-}}
+abstract: |
+  **Motivation:** Evaluating how dimensionality reduction (DR) distorts a path through
+  single-cell data requires a reference path in the original feature space, and the density of
+  that reference is a free parameter. We ask how much it affects the ranking of DR methods, and
+  whether apparent stability reflects the arbitrary coordinate scale of embeddings.
+  **Methods:** We used two constructed geometric test structures in low-dimensional protein
+  data: a PC1-defined path in a CD4$^+$ T-cell cluster (CITE-seq; 3,096 cells, 51 proteins) and a
+  cycle derived by persistent homology (PH) in B cells (mass cytometry; 456 cells, 18 proteins).
+  Sixteen DR methods were ranked with twelve metrics at 10 or 11 reference densities, before and
+  after aligning embedding scales. We separated the number of reference cells from band width,
+  and compared density with random seeds and reference construction.
+  **Results:** After alignment, rankings were only moderately stable across densities (mean
+  Kendall's $\tau$ 0.62 for the path and 0.69
+  for the cycle), and positions moved by up to 12 and
+  8 of 16 places. On the path, much of the stability seen without
+  alignment came from coordinate scale: mean $\tau$ was 0.94
+  for scale-dependent metrics on raw coordinates but 0.52
+  for scale-invariant metrics. Some methods stayed near the top or bottom, but intermediate
+  positions were unstable. Density changed rankings about as much as reference construction did
+  and more than random seeds did, although only 5 of the 16 methods were re-run with new seeds.
+  Random projections often ranked mid-table.
+  **Significance:** The results do not support a universal density threshold. Evaluations should
+  state how embedding scales are handled, report scale-invariant metrics separately, and examine
+  several densities and reference constructions. These findings are conditional on the
+  references, DR settings and composite rankings studied.
+keywords: "Dimensionality Reduction, Path Preservation, Persistent Homology, Parameter Sensitivity, Benchmark Robustness, Single-Cell Proteomics"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "85%"
+)
+
+library(knitr)
+library(kableExtra)
+library(ggplot2)
+library(dplyr)
+library(beanplot)
+suppressMessages(library(Preservation))  # all path-preservation metrics
+suppressMessages(library(Seurat))
+suppressMessages(library(Mercator))
+suppressMessages(library(ClassDiscovery))
+suppressMessages(library(Polychrome))
+suppressPackageStartupMessages(library(Rdimtools))
+suppressMessages(library(umap))
+suppressMessages(library(diffusionMap))
+
+source("revision2/lib.R")  # corrected metrics, scale alignment, rank agreement
+
+data("Dark24")
+pal <- Dark24[names(computeDistances(Dark24))][c(1:3, 7:24, 4:6)]
+rm(Dark24)
+
+# Format a table so that the best value in each metric column is bold (LaTeX).
+# dirs: named vector, "lograt" (ideal 0), "higher" (ideal high), "lower" (ideal low).
+fmt_best <- function(df, dirs, digits = 3) {
+  out <- df
+  for (m in intersect(names(dirs), names(df))) {
+    v <- df[[m]]
+    target <- switch(dirs[[m]],
+                     lograt = min(abs(v), na.rm = TRUE),
+                     higher = max(v, na.rm = TRUE),
+                     lower  = min(v, na.rm = TRUE))
+    hit <- if (dirs[[m]] == "lograt") abs(v) == target else v == target
+    s <- formatC(v, format = "f", digits = digits)
+    s[which(hit)] <- if (knitr::is_latex_output()) paste0("\\textbf{", s[which(hit)], "}")
+                     else paste0("**", s[which(hit)], "**")
+    out[[m]] <- s
+  }
+  out
+}
+# Word output has no automatic caption numbers (LaTeX adds them), so add them here.
+if (!knitr::is_latex_output()) {
+  cap_n <- new.env(); cap_n$f <- 0; cap_n$t <- 0; cap_n$pre <- ""
+  kable <- function(..., caption = NULL) {
+    cap_n$t <- cap_n$t + 1
+    knitr::kable(..., caption = gsub("\\\\%", "%", paste0("Table ", cap_n$pre, cap_n$t, ": ", caption)))
+  }
+  knitr::opts_hooks$set(fig.cap = function(options) {
+    if (is.language(options$fig.cap))   # captions given as code, e.g. sprintf(...)
+      options$fig.cap <- eval(options$fig.cap, knitr::knit_global())
+    k <- length(options$fig.cap)
+    options$fig.cap <- paste0("Figure ", cap_n$pre, cap_n$f + seq_len(k), ": ", options$fig.cap)
+    cap_n$f <- cap_n$f + k
+    options
+  })
+}
+f2 <- function(x, d = 2) formatC(x, format = "f", digits = d)
+kfmt <- if (knitr::is_latex_output()) "latex" else "pipe"
+# Word output: kableExtra styling produces HTML, so make it a no-op and keep plain tables.
+if (!knitr::is_latex_output()) {
+  for (f in c("kable_styling", "add_header_above", "column_spec", "row_spec"))
+    assign(f, function(x, ...) x)
+}
+```
+
+```{r method-families, include=FALSE}
+# Method families (Reviewer 3, comment 2). Used in Table 1, Figure 4 and the Discussion.
+family_df <- data.frame(
+  Method = c("CNPE","LPP","LPMIP",
+             "MDS","CISOMAP","SPMDS","SPE","NNP",
+             "LAPEIG","DVE",
+             "DM","PHATE",
+             "TSNE","UMAP",
+             "PFA","FOSMOD"),
+  Family = c(rep("Linear projection (LP)", 3),
+             rep("Distance preserving (DP)", 5),
+             rep("Spectral graph (SG)", 2),
+             rep("Diffusion (DF)", 2),
+             rep("Neighbour embedding (NE)", 2),
+             rep("Feature selection (FS)", 2)),
+  Code = c(rep("LP",3), rep("DP",5), rep("SG",2), rep("DF",2), rep("NE",2), rep("FS",2)),
+  stringsAsFactors = FALSE
+)
+```
+
+# Introduction
+
+In single-cell data, continuous processes such as activation, differentiation and the cell
+cycle appear as paths through feature space, and these paths are almost always inspected after
+dimensionality reduction (DR) to two dimensions. DR methods differ in what they try to keep. Some keep global
+distances, such as multidimensional scaling (MDS) [Torgerson, 1952] and Isomap variants
+[Tenenbaum et al., 2000; de Silva and Tenenbaum, 2003]. Others keep local neighbourhoods,
+such as Laplacian eigenmaps [Belkin and Niyogi, 2003], t-SNE [van der Maaten and Hinton, 2008]
+and UMAP [McInnes et al., 2018]. Others model diffusion on a cell graph, such as diffusion maps
+[Coifman and Lafon, 2006] and PHATE [Moon et al., 2019]. Because their objectives differ, these
+methods can be expected to distort a given path in different ways [Kobak and Berens, 2019;
+Chari and Pachter, 2023].
+
+Existing comparisons address this question only in part. Benchmarks of trajectory inference
+score complete pipelines against reference trajectories [Saelens et al., 2019], so errors from
+DR, clustering and graph construction are mixed together. Benchmarks of DR for single-cell data
+score neighbourhood preservation, cluster separation and global distance structure
+[Sun et al., 2019; Heiser and Lau, 2020; Huang et al., 2022], building on general quality
+criteria for DR such as trustworthiness and continuity [Venna and Kaski, 2006] and rank-based
+co-ranking measures [Lee and Verleysen, 2009]. Rieck and Leitte [2015] used persistent homology
+to evaluate whether DR schemes preserve the topology of a dataset. Other work builds topology
+preservation into the DR objective: topological autoencoders compare persistence diagrams of the
+input and latent spaces [Moor et al., 2020], persistence-based losses can be optimised directly
+[Carrière et al., 2021], and Topological Node2vec adds a persistence-diagram loss to graph
+embeddings [Hiraoka et al., 2024]. Related single-cell work has reviewed and benchmarked
+embedding methods for single-cell Hi-C data [Ma et al., 2024], estimated branching probabilities
+in a low-dimensional latent space [Chen et al., 2025], and found that a model trained to classify
+Alzheimer's disease samples learned an ordering of cells that corresponds to disease severity
+[Verlaan et al., 2025]. Together, these studies show how often biological conclusions are drawn
+from low-dimensional embeddings. Most evaluate or preserve a dataset's global structure. Here we focus on a single designated path through the data, and on a parameter
+that any such path-level evaluation has to fix.
+
+It helps to separate four meanings of "preserving a trajectory": (i) *connectivity*, meaning the
+path remains one connected piece; (ii) *ordering*, meaning that cells that are consecutive along
+the path stay close and distant segments stay apart; (iii) *topology*, for example whether a loop
+remains a loop; and (iv) *geometry*, meaning lengths, curvature and
+relative distances. These properties are not equivalent, and we use
+the terms in this sense: *path preservation* is the general question, and each metric measures
+only part of it. None of our metrics tests *topology preservation*, meaning whether the homology
+of the data is retained. *Ranking stability* refers only to the order of DR methods. For example, zeroth homology ($H_0$)
+alone cannot characterise a linear path, because very different connected shapes share the same
+$H_0$. A curved, horseshoe-like embedding can also preserve ordering and topology while failing
+geometric criteria [Shah et al., 2024]. Table 2 labels each metric used here by the property it
+targets.
+
+Evaluating a designated path requires a reference: cells ordered along the path in the original
+space, whose embedded positions are compared with their original ones. How many cells define
+the reference is a free parameter. A sparse reference keeps only cells lying tightly on the
+path, while a dense one broadens it and adds local curvature. If rankings changed with this
+choice, path-level evaluations would be fragile and not comparable across studies.
+
+This study asks one question: **how sensitive are rankings of DR methods by path-preservation
+metrics to the density of the reference path?** Because DR coordinates have no common scale, we
+also ask whether apparent stability is a product of scale. We study two special-case structures
+in low-dimensional single-cell protein data: a single open path and a single closed loop. We call
+them a *PC1-defined reference path* and a *PH-derived reference cycle*, and we treat them as
+geometric test structures rather than as validated biological trajectories. We screen candidate
+metrics, but do not select a final set: stability alone is not a criterion for validity. A
+companion study, now in preparation, will use simulations with known ground truth to set
+selection criteria, and will extend the evaluation to high-dimensional scRNA-seq and multimodal
+data, to branching and multi-cycle topologies, and to topology-preserving DR methods.
+
+# Methods
+
+## Data and preprocessing
+
+**Linear structure.** The CAVA dataset is a CITE-seq profile of human CD4$^+$ T cells measured
+with a 51-antibody surface-protein panel [Saigusa et al., 2022]. In the source Seurat object
+[Hao et al., 2021], antibody-derived tag (ADT) counts were CLR-normalised (`NormalizeData`,
+`margin = 2`) and standardised per protein (`ScaleData`, centring and scaling, values clipped at
+10). We analysed one Seurat cluster, cluster 6, which contains 3,096 cells. Within this cluster we
+re-centred each protein but did not rescale it, so proteins stay on the common scale set by
+the global standardisation. Re-centring leaves pairwise Euclidean distances unchanged. Rescaling
+within the cluster would inflate proteins with little within-cluster variation and change the
+distances on which the reference path and all metrics are based. The effect of global versus
+within-cluster standardisation on rankings is left to the companion study. Only the protein
+modality was used.
+
+**Cyclic structure.** The B-cell dataset comes from the mass-cytometry (CyTOF) study of acute
+myeloid leukaemia (AML) bone marrow by Behbehani et al. [2015], which was designed to measure
+immunophenotype, cell-cycle state and intracellular signalling in cells fixed immediately after
+aspiration. Its staining combined surface markers with the CyTOF cell-cycle assay of Behbehani
+et al. [2012] (Ki-67, PCNA, pRb, cyclins A and B, pH3, a DNA intercalator, and a 15-min IdU
+pulse for S phase). We used staining panel A of sample CR6, from a patient in complete
+remission. We took two SPADE nodes [Qiu et al., 2011]:
+early (proliferating) B cells, 216 cells from node 108, and mature (quiescent) B cells, 240 cells
+from node 7. We used 18 proteins: CD45RA, CD133, CD47, p21, CD90, cyclin A, cyclin B, PCNA,
+Ki-67, pRb, CD99, CD13, pCDK1, $\gamma$H2AX, cleaved PARP, pS6, pH3 and a DNA intercalator.
+Values were arcsinh-transformed intensities as supplied in the curated dataset, and no further
+scaling was applied. For MDS we centred each protein (Section 2.5).
+<!-- VERIFY: CR6 = patient CR#6 of Behbehani et al. 2015 and "tube A" = their staining panel A
+(Box/RBMcGee/clusters91216/A/CR6); IdU (127I) present in the raw tube-A files.
+VERIFY: SPADE node IDs (7 = mature, 108 = early) and the arcsinh cofactor; see
+TDA_CyTOF/CR_Node7_Node108_prepare_data.Rmd and cytangle/code/TDA/t41-threeway.Rmd. -->
+
+```{r load-linear, include=FALSE}
+# Derived from the CAVA Seurat object by data-raw/make_derived_inputs.R
+cava_d    <- readRDS("data/cava_derived.rds")
+Sclusters <- cava_d$Sclusters
+Sumap     <- cava_d$Sumap
+agg       <- as.matrix(aggregate(Sumap, list(Sclusters), mean)[, -1])
+
+pick      <- 6                                    # Seurat cluster 6 (3,096 cells)
+oprot5    <- cava_d$oprot5                        # t(ADT scale.data) of cluster 6
+prot5     <- scale(oprot5, scale = FALSE)         # re-centre only within the cluster
+
+merc      <- readRDS("data/mercator_cluster6.rds")  # Mercator sub-clusters and palette
+spca      <- SamplePCA(t(prot5))
+load("data/drprojects3.Rda")                          # provides `projects`
+tags      <- names(projects)
+# Scale alignment: one factor per embedding, from all cells (Methods)
+for (tg in tags) projects[[tg]]$Y <- align_global(projects[[tg]]$Y, prot5)
+```
+
+## PC1-defined reference path
+
+We ran principal component analysis (PCA) on the 51-dimensional cluster matrix. For each cell
+we computed its perpendicular distance to the first principal component (PC1), defined as the
+Euclidean norm of its scores on all components except PC1. For a threshold $t$, the cells whose
+distance falls below the $t$-quantile were kept and ordered by their PC1 score. This yields an
+ordered open path in the original 51-dimensional space. We varied $t$ from 1% to 10% in steps of
+1%. Any point cloud has a PC1 axis, so this construction produces a near-linear path *by design*.
+We use it as a constructed linear test structure. We do not claim that it is a biological
+progression.
+
+```{r build-idex, include=FALSE}
+slipone <- spca@scores[, -1]
+pd      <- sqrt(rowSums(slipone^2))
+
+build_idex <- function(p) {
+  thr  <- quantile(pd, probs = p)
+  dex  <- which(pd < thr)
+  dex[order(spca@scores[dex, 1])]
+}
+pct_grid <- seq(0.01, 0.10, by = 0.01)
+idex     <- build_idex(0.10)          # 10% operating point
+n_lin_lo <- length(build_idex(0.01))
+n_lin_hi <- length(idex)
+```
+
+## PH-derived reference cycle
+
+```{r load-cyclic, include=FALSE}
+load("data/ripsme.Rda")
+B_cells_1 <- readRDS("data/B_cells_1.Rds")
+
+cyc_data_hd   <- as.matrix(B_cells_1)
+cyc_cell_type <- c(rep("Mature", 240), rep("Early", 216))
+
+rd   <- ripsme[["diagram"]]
+one  <- which(rd[, 1] == 1)
+pers <- rd[one, 3] - rd[one, 2]
+one_best <- one[which.max(pers)]
+cyc_r    <- ripsme[["cycleLocation"]][[one_best]]   # n_edges x 2
+
+ph_n_h1    <- length(one)
+ph_birth   <- rd[one_best, 2]
+ph_death   <- rd[one_best, 3]
+ph_pers    <- max(pers)
+ph_pers2   <- sort(pers, decreasing = TRUE)[2]
+ph_diam    <- max(dist(cyc_data_hd))
+
+cyc_order_cycle_edges <- function(edge_mat) {
+  edge_mat <- as.matrix(edge_mat)
+  nodes <- unique(as.vector(edge_mat))
+  adj <- setNames(vector("list", length(nodes)), as.character(nodes))
+  for (i in seq_len(nrow(edge_mat))) {
+    a <- edge_mat[i, 1]; b <- edge_mat[i, 2]
+    adj[[as.character(a)]] <- c(adj[[as.character(a)]], b)
+    adj[[as.character(b)]] <- c(adj[[as.character(b)]], a)
+  }
+  start <- edge_mat[1, 1]; current <- start; previous <- NA; ordered <- current
+  repeat {
+    neighbors <- adj[[as.character(current)]]
+    if (length(neighbors) == 0) break
+    if (is.na(previous)) next_node <- neighbors[1] else {
+      cand <- neighbors[neighbors != previous]
+      if (length(cand) == 0) break
+      next_node <- cand[1]
+    }
+    if (next_node == start) break
+    ordered <- c(ordered, next_node)
+    previous <- current; current <- next_node
+    if (length(ordered) > length(nodes) + 5) break
+  }
+  ordered
+}
+cyc_loop_idx <- cyc_order_cycle_edges(cyc_r)
+n_loop_early <- sum(cyc_cell_type[cyc_loop_idx] == "Early")
+```
+
+Persistent homology (PH) was computed with the `ripsDiag` function of the R package `TDA`
+[Fasy et al., 2014], using the `Dionysus` back-end, a Vietoris–Rips filtration and
+`location = TRUE`. The input was the Euclidean distance matrix of all 456 cells in the
+18-protein space described above. No landmark subsampling or prior DR was applied. Homology was
+computed up to dimension 1, over the field $\mathbb{Z}/2$, with a maximum filtration scale of 5.
+For comparison, the largest pairwise distance in the data is `r f2(ph_diam)`.
+<!-- VERIFY: coefficient field used by TDA/Dionysus (Z/2) -->
+Among the `r ph_n_h1` one-dimensional classes, we selected the one with the largest persistence:
+birth `r f2(ph_birth)`, death `r f2(ph_death)`, persistence `r f2(ph_pers)`, compared with
+`r f2(ph_pers2)` for the next class. With `location = TRUE`, the software returns a
+representative cycle for each class. This cycle is obtained from the boundary-matrix reduction
+of the persistence algorithm [Edelsbrunner et al., 2002; Zomorodian and Carlsson, 2005]. For the
+selected class, the representative is a closed chain of 15 edges through 15 distinct cells.
+Ordering its edges gives the 15-node reference cycle.
+
+A persistent class is not the same thing as a geometric cycle. A homology class has many
+representative cycles, and the one returned by the reduction algorithm is neither unique nor
+optimal in any geometric sense. Optimal and volume-optimal representatives can be computed by
+linear programming [Escolar and Hiraoka, 2016; Obayashi, 2018]. Results are
+conditional on how the cycle was built. We therefore call it a *PH-derived reference cycle*
+and treat it as a geometric test structure. To measure this dependence, we repeated the PH
+computation with the cells in 20 random orders. This leaves the class unchanged but can change
+its representative. We also repeated it on 20 random subsamples of 90% of the cells, taking the
+most persistent class each time. Only representatives that form one simple closed loop define an
+ordered path, so only these were scored; the others are counted in Section 3.5.
+
+Topological summaries of single-cell data need a separate check before they can be read as
+biology [Rizvi et al., 2017]. As a brief check, we related the proliferation marker Ki-67 and
+the cell-cycle phase markers to arc position around the cycle (Supplementary Note).
+
+## Reference-path density
+
+For the PC1-defined path, density was set by the quantile threshold $t$. At 1% the path has
+`r n_lin_lo` cells, and at 10% it has `r n_lin_hi`. For the cycle, we used per-segment
+densification. For each of the 15 edges, we kept the $q$ fraction of all cells closest to that
+edge, with the perpendicular foot clamped to the edge, and took the union over edges. Each cell
+was assigned to its nearest edge (the first one if several were equally near) and ordered by arc
+position. Cells with the same arc position (to $10^{-9}$), such as those projected onto the same
+vertex, were ordered by distance to the cycle and then by cell index. All 15 original nodes were
+kept at every density. We evaluated the 15-node baseline and $q$ = 1%, ..., 10%.
+
+The two scales are **not equivalent**. On the path, $t$ is the fraction of all cells kept. On the
+cycle, $q$ applies to each edge, so the 5% and 10% bands hold 122 and 195 cells, or 27% and 43% of
+the dataset. Also, in both constructions a higher density adds cells *and* widens the band. To
+separate the two effects, we used two further designs. In design A (cell number), the band was
+fixed at 10% and we drew random subsamples of 31–310 cells (path) or 38–195 cells (cycle). In
+design B (band width), the number of cells was fixed at 31 or 38 and the width varied from 1% to
+10%. Subsamples kept the path order, with 30 draws per setting. There is only one possible draw
+when the whole band is used, which happens at the largest size in design A and at 1% in design B.
+Cells rather than points on an idealised centreline had to be used because several of the DR
+methods give no embedding for new points. Both constructions assume a single ordered polygonal
+path, open or closed. They do not extend directly to branches, multiple loops or hybrid
+structures.
+
+```{r cyc-densify, include=FALSE}
+cyc_segment_geometry <- function(X, loop_pts) {
+  m   <- nrow(loop_pts)
+  a   <- loop_pts
+  b   <- loop_pts[c(2:m, 1), , drop = FALSE]
+  vec <- b - a
+  l2  <- rowSums(vec^2)
+  ln  <- sqrt(l2)
+  cum_start <- c(0, cumsum(ln)[-m])
+  n <- nrow(X)
+  dist_mat <- matrix(Inf,      n, m)
+  arc_mat  <- matrix(NA_real_, n, m)
+  for (s in seq_len(m)) {
+    if (l2[s] == 0) next
+    diffp <- sweep(X, 2, a[s, ], "-")
+    t  <- as.vector(diffp %*% vec[s, ]) / l2[s]
+    t  <- pmin(pmax(t, 0), 1)
+    proj <- sweep(outer(t, vec[s, ]), 2, a[s, ], "+")
+    dist_mat[, s] <- sqrt(rowSums((X - proj)^2))
+    arc_mat[, s]  <- cum_start[s] + t * ln[s]
+  }
+  list(dist = dist_mat, arc = arc_mat, n_seg = m)
+}
+
+cyc_loop_coords <- cyc_data_hd[cyc_loop_idx, , drop = FALSE]
+cyc_seg_geom    <- cyc_segment_geometry(cyc_data_hd, cyc_loop_coords)
+
+cyc_build_ordered_path <- function(q) {
+  if (is.na(q)) return(cyc_loop_idx)
+  n <- nrow(cyc_seg_geom$dist)
+  m <- cyc_seg_geom$n_seg
+  per_seg_k <- max(1, round(q * n))
+  keep <- integer(0)
+  for (s in seq_len(m)) {
+    cells_s <- order(cyc_seg_geom$dist[, s])[seq_len(per_seg_k)]
+    keep <- union(keep, cells_s)
+  }
+  nearest_seg <- max.col(-cyc_seg_geom$dist, ties.method = "first")
+  global_arc  <- cyc_seg_geom$arc[cbind(seq_len(n), nearest_seg)]
+  # ties: arc position (to 1e-9), then distance to the cycle, then cell index
+  dmin <- cyc_seg_geom$dist[cbind(seq_len(n), nearest_seg)]
+  keep[order(round(global_arc[keep], 9), round(dmin[keep], 9), keep)]
+}
+
+# Normalised arc position (0-1) of every cell around the cycle, via its nearest edge
+cyc_loop_len <- sum(sqrt(rowSums((cyc_loop_coords[c(2:nrow(cyc_loop_coords), 1), ] -
+                                  cyc_loop_coords)^2)))
+cyc_nearest  <- max.col(-cyc_seg_geom$dist, ties.method = "first")
+cyc_arc01    <- cyc_seg_geom$arc[cbind(seq_len(nrow(cyc_data_hd)), cyc_nearest)] / cyc_loop_len
+
+cyc_pct_grid <- seq(0.01, 0.10, by = 0.01)
+cyc_levels_q <- c("15 nodes" = NA,
+                  setNames(cyc_pct_grid, paste0(round(cyc_pct_grid * 100), "%")))
+```
+
+## Dimensionality-reduction methods
+
+We applied sixteen DR methods (Table 1), grouped by objective. The *linear projections* were
+CNPE [Wang and Wu, 2010], LPP [He and Niyogi, 2003] and LPMIP [Wang et al., 2008]. The
+*distance-preserving* methods were MDS [Torgerson, 1952], CISOMAP [de Silva and Tenenbaum, 2003],
+SPMDS [Aflalo and Kimmel, 2013], SPE [Agrafiotis, 2003] and NNP [Tejada et al., 2003]. The
+*spectral graph* embeddings were LAPEIG [Belkin and Niyogi, 2003] and DVE [Wang and Li, 2009].
+The *diffusion* methods were diffusion maps [Coifman and Lafon, 2006] and PHATE [Moon et al.,
+2019]. The *neighbour embeddings* were t-SNE [van der Maaten and Hinton, 2008] and UMAP
+[McInnes et al., 2018]. Two *feature-selection* methods, PFA [Lu et al., 2007] and FOSMOD
+[Wei and Billings, 2007], return two of the original proteins rather than a projection. UMAP was
+computed with the `umap` R package, diffusion maps with `diffusionMap`, and all other methods with
+`Rdimtools` [You and Shung, 2022], using default parameters and two output dimensions. The panel
+was chosen to cover different objectives with available R implementations, not to find the best
+method. Defaults are a common starting point for users, but they are not equally well tuned
+across methods, and other settings could change the rankings. Path metrics were computed on the
+embedded coordinates of the path cells. The embeddings were computed once and stored (seed 42 for
+the cyclic data), and the stored embeddings were reused at every density, so differences
+between densities reflect the reference path and not re-embedding.
+
+*MDS and PCA.* `do.mds` does not centre its input. On centred data its embedding equals the first
+two principal components (largest difference in pairwise distance below $10^{-12}$ for both
+datasets). We therefore centred the cyclic data for MDS, and its row also serves as the PCA
+baseline. A separate PCA entry would count the same embedding twice. *DVE.* On the cyclic data,
+DVE solves an ill-conditioned eigenproblem: perturbing the input by $10^{-12}$ changed its
+embedding (distance correlations with the original run 0.52–0.98 in six tests), and centring the
+data made it collapse to a single point. We keep the stored DVE embedding but also report results
+without DVE. *Random seeds.* With the cyclic data, five methods gave different results for
+different seeds (t-SNE, UMAP, SPE, SPMDS, NNP). We repeated these five with 10 seeds (path) and 20
+seeds (cycle), and kept the embeddings of the other 11 fixed. *Random projections.* As a negative
+control, we ranked each of 20 random orthogonal projections to two dimensions as a 17th method, at
+four densities per structure.
+
+**Autoencoder baselines.** We also ran the topological autoencoder (TopoAE) of Moor et al. [2020]
+with the authors' published code. Its loss adds to the reconstruction error a term that matches
+input and latent distances on the 0-dimensional persistence pairings of each minibatch (the
+minimum-spanning-tree edges). This targets connectivity and does not guarantee that a particular
+1-dimensional cycle is kept. We also trained a plain autoencoder (AE) with the same architecture
+($d$–32–32–2 with batch normalisation, mirrored decoder). **The two models are configured
+separately:** each uses the authors' tuned hyperparameters for that benchmark (TopoAE:
+$\lambda$ = 0.43, learning rate $2.7 \times 10^{-4}$, batch size 28; AE: learning rate
+$6.4 \times 10^{-4}$, batch size 84). Because these settings differ, differences between the
+models cannot be attributed to the topological term. Both used Adam, weight decay $10^{-5}$, 100
+epochs and three seeds. All cells were used for training, without a validation split or early
+stopping, so that every cell received an embedding. Both models were scale-aligned and scored
+like the other methods, but are reported separately.
+
+**Synthetic controls.** To check rankings on references that were not built with PCA or PH, we
+simulated a line (length 20) and a circle (radius 5), with 500 cells, 20 dimensions, a random
+orientation and Gaussian noise (SD 0.5 per dimension), five datasets each. The order of the cells
+was the known latent parameter. We scored the 16 methods and one random projection on nested
+random subsets of 5–100% of the cells. Only the number of cells changes in this design, not the
+width of a band. These are limited controls, not a full simulation study: flat structures with
+isotropic noise favour PCA.
+
+```{r tbl-dr-methods}
+meth <- data.frame(
+  Method = c("CNPE","LPP","LPMIP","MDS","CISOMAP","SPMDS","SPE","NNP",
+             "LAPEIG","DVE","DM","PHATE","TSNE","UMAP","PFA","FOSMOD"),
+  Name = c("Complete Neighborhood Preserving Embedding",
+           "Locality Preserving Projection",
+           "Locality-Preserved Maximum Information Projection",
+           "Classical Multidimensional Scaling (equal to PCA here)",
+           "Conformal Isometric Feature Mapping",
+           "Spectral Multidimensional Scaling",
+           "Stochastic Proximity Embedding",
+           "Nearest Neighbor Projection",
+           "Laplacian Eigenmaps",
+           "Distinguishing Variance Embedding",
+           "Diffusion Maps",
+           "PHATE",
+           "t-distributed Stochastic Neighbor Embedding",
+           "Uniform Manifold Approximation and Projection",
+           "Principal Feature Analysis",
+           "Forward Orthogonal Search by Maximizing the Overall Dependency"),
+  Objective = c("Linear map preserving neighbourhood reconstruction",
+                "Linear map keeping graph neighbours close",
+                "Linear map balancing locality and global variance",
+                "Preserve pairwise distances",
+                "Preserve geodesic distances (landmark, conformal)",
+                "Spectral approximation of MDS",
+                "Iterative pairwise distance matching",
+                "Distance-based point placement for visualisation",
+                "Graph Laplacian eigenvectors (local)",
+                "Spectral; local similarity with global variance",
+                "Diffusion-operator eigenvectors",
+                "Potential distance of a diffusion process",
+                "Match neighbour probabilities (heavy-tailed)",
+                "Match fuzzy neighbour graphs",
+                "Select original features",
+                "Select original features"),
+  Reference = c("Wang & Wu (2010)","He & Niyogi (2003)","Wang et al. (2008)",
+                "Torgerson (1952)","de Silva & Tenenbaum (2003)","Aflalo & Kimmel (2013)",
+                "Agrafiotis (2003)","Tejada et al. (2003)","Belkin & Niyogi (2003)",
+                "Wang & Li (2009)","Coifman & Lafon (2006)","Moon et al. (2019)",
+                "van der Maaten & Hinton (2008)","McInnes et al. (2018)",
+                "Lu et al. (2007)","Wei & Billings (2007)"),
+  stringsAsFactors = FALSE
+)
+meth$Family <- family_df$Family[match(meth$Method, family_df$Method)]
+fam_end <- cumsum(rle(meth$Family)$lengths)   # space between method families
+meth <- meth[, c("Method", "Name", "Reference")]
+kable(meth, booktabs = TRUE, row.names = FALSE, format = kfmt,
+      linesep = if (kfmt == "latex") ifelse(seq_len(nrow(meth)) %in% fam_end, "\\addlinespace", "") else "",
+      caption = "The sixteen DR methods used in this study, listed by method family (Section 2.5). UMAP: umap R package; DM: diffusionMap R package; all others: Rdimtools. Default parameters, two output dimensions.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 8) %>%
+  column_spec(2, width = "7cm") %>% column_spec(3, width = "4cm")
+```
+
+```{r cyc-dr-setup, include=FALSE, results='hide'}
+# Stored embeddings (revision2/00b_diagnose.R, seed 42). MDS was recomputed on centred data
+# because Rdimtools::do.mds does not centre its input (revision2/02_main.R).
+cyc_emb <- lapply(readRDS("revision2/out/cyc_emb_primary.rds"),
+                  function(Y) align_global(Y, cyc_data_hd))
+cyc_methods_list <- names(cyc_emb)
+```
+
+## Path-preservation metrics
+
+Let $P$ be the ordered reference path in the original space and $Q$ the same cells, in the same
+order, in the embedding. Twelve metrics were computed for each path, using the `Preservation` R
+package with the corrections described below (Table 2). The cyclic analysis replaces
+`EndpointDisp`, which is undefined for a closed path, with `RadSpreadPres`. **Six metrics are
+scale-invariant for the path** (`CurvRatio`, `CurvSpear`, `SegLenSpear`, `SpatDistSpear`,
+`Contact`, `CrossingNorm`) **and seven for the cycle** (these six and `RadSpreadPres`). The
+other six (path) or five (cycle) depend on scale. Connectivity holds by construction, because
+consecutive cells are joined and the cycle is explicitly closed. It is not scored, and closing
+the polygon does not show that an embedding preserves a topological loop.
+
+*Sign and scale.* Log-ratio metrics are log(LD/HD), where LD and HD are the same quantity in the
+embedding and the original space. The meaning of the sign depends on the metric. For
+`LenDistort`, a positive value means a longer path. For `SegVarRatio`, `EndpointDisp`,
+`Smoothness` and `Coil`, it means more variable segment lengths, more distant ends, larger
+residuals from the smoothed path, and a wider range of distances to the centroid. For
+`CurvRatio`, it means sharper turns. For `Contact`, it means that the closest point pairs are
+farther apart in path order. `SpatSimRatio` is based on the similarity $1/(1+d)$, which
+**increases** when distances shrink, so a positive value indicates higher similarity (typically
+compression), not stretching. Multiplying an embedding by $c > 0$ adds $\log c$ to `LenDistort`,
+`EndpointDisp`, `Smoothness` and `Coil`, and $2\log c$ to `SegVarRatio`. The effect on
+`SpatSimRatio` is nonlinear and depends on the distances, so in general it is not a constant that
+is the same at every density. Because ranks use absolute values, even a constant shift can
+change them.
+
+*Scale alignment.* Before scoring, each embedding was multiplied by one factor,
+$\sqrt{\mathrm{tr}(\Sigma_X)/\mathrm{tr}(\Sigma_Y)}$, where $\Sigma_X$ and $\Sigma_Y$ are the
+covariance matrices of **all** cells in the original data and the embedding. The factor matches
+total variance and does not depend on the reference or its density. There is no neutral choice:
+two dimensions cannot hold all the variance, so this factor stretches even PCA coordinates, which
+start on the scale of the data (by 2.0 for the path data). As a sensitivity analysis, we instead
+fitted the factor at each density by least squares on the pairwise distances between path cells
+(PCA factor 1.56 at the 10% threshold). We also report scale-invariant and scale-dependent
+metrics separately, the latter with and without alignment.
+
+*Implementation.* Five details differ from the previous version of this analysis. (i) Crossings
+are counted exactly. `CrossingNorm` in `Preservation` 0.1.0 compares a product that scales with
+the fourth power of the coordinates with a fixed tolerance ($10^{-12}$). It therefore misses
+crossings in embeddings with small coordinates and is not scale-invariant. (ii) For the cycle,
+crossings include the closing edge, and `Contact` uses the circular index separation
+$\min(|i-j|, n-|i-j|)$. (iii) The package's closed-path functions for length, curvature and
+segment variance return log(second argument/first argument), the opposite of the open-path
+functions. We set the argument order so that all values are log(LD/HD). (iv) `Coil` is ranked by
+closeness to 0, like the other log ratios. It was previously ranked with larger values better,
+which rewards unlimited expansion and has no mathematical justification. (v) `Contact` uses the
+closest 10% of *distinct* point pairs. The package instead takes the closest 10% of all entries of
+the distance matrix, including the zero diagonal, which pairs each point with itself. In the
+original space, these entries made up 65% of the selected entries for the 15-node cycle and 33%
+for the 1% path, but only 5% and 3% at the highest densities. The metric therefore changed with
+the number of points for reasons unrelated to ordering. With the diagonal included, as in the
+package, the mean $\tau$ between densities was
+0.62 (path) and
+0.71 (cycle), compared with
+0.62 and 0.69 without
+it (Table S18). The submitted scoring, including the package version of `Contact`, is kept as a
+comparison (Table 3).
+
+*Dependence on the number of points.* We kept two package settings that depend on the number of
+points $n$, and tested alternatives to both (Table S18). **`CrossingNorm` divides the number of
+crossings by $n^2$.** We kept this denominator so that values stay comparable with the package and
+with our previous version. It cannot affect our comparisons of methods: at a given density, $n$ is
+the same for every method, so methods are ranked by their crossing counts alone. Dividing instead
+by the number of non-adjacent segment pairs, which are the only pairs that can cross
+($(n-2)(n-3)/2$ for an open path and $n(n-3)/2$ for a closed one), gave identical composites at
+every density. The denominator does affect the values themselves. With either denominator, one
+crossing that changes the structure adds little to the value for a long path. Changes in
+`CrossingNorm` with density (Figures S3 and S7) should therefore not be read as changes in the
+number of crossings. **`Smoothness` uses a loess span of
+$\max(0.1, 10/n)$.** Each local fit is quadratic. A 10% span alone would cover only one or two
+points of the 15-node cycle and about three of the 31-cell path, too few for such a fit. The
+minimum of 10 points avoids this. Above 100 points, the window grows with $n$, to 31 points on the
+path and about 20 on the cycle. At each density, the span is the same for every method and in both
+spaces. Unlike the crossing denominator, however, it can change ranks. We therefore also used a
+window of 10 points at every density, and a fixed share of the points equal to the share used for
+the sparsest reference (10/31 for the path and 10/15 for the cycle). Mean $\tau$ was
+0.62 and
+0.62 for the path (primary analysis:
+0.62), and
+0.69 and
+0.70 for the cycle (primary analysis:
+0.69). The conclusion about stability therefore does not
+depend on the span. Some positions do: on the cycle, the mean composites with the fixed share
+agreed with the primary ones at $\tau$ =
+0.82. `CurvSpear` and `SegLenSpear` do not
+use the closing edge of the cycle.
+
+`CrossingNorm` measures self-crossings along an ordered path. It is a **geometric and ordering
+proxy, not a measure of homology**, as Section 3.6 shows.
+
+```{r tbl-metric-defs}
+metric_defs <- data.frame(
+  Metric = c("LenDistort","CurvRatio","SegVarRatio","SpatSimRatio","EndpointDisp",
+             "CurvSpear","SegLenSpear","SpatDistSpear","RadSpreadPres",
+             "Smoothness","Coil","Contact","CrossingNorm"),
+  Compares = c("Total path length (log ratio)",
+               "Mean turning angle between consecutive segments (log ratio)",
+               "Variance of segment lengths (log ratio)",
+               "Mean pairwise similarity 1/(1+d) (log ratio)",
+               "Distance between mean of first and last 3 points (log ratio)",
+               "Spearman correlation of turning angles along the path",
+               "Spearman correlation of segment lengths",
+               "Spearman correlation of all pairwise distances",
+               "Spearman correlation of distances to the path centroid",
+               "RMS residual from a loess fit along the path (log ratio)",
+               "Range of distances to the path centroid (log ratio)",
+               "Mean index separation of the closest 10% of distinct point pairs (log ratio; circular for the cycle)",
+               "Self-crossings of the embedded path / n^2 (closing edge included for the cycle)"),
+  Property = c("Geometry (global)","Geometry (local)","Geometry (local)","Geometry (global)",
+               "Geometry (global)","Geometry (local, rank)","Geometry (local, rank)",
+               "Geometry (global, rank)","Geometry (global, rank)","Geometry (local)",
+               "Geometry (global)","Ordering","Crossings (proxy)"),
+  Ideal = c("0","0","0","0","0","1","1","1","1","0","0","0","0"),
+  ScaleInv = c("No","Yes","No","No","No","Yes","Yes","Yes","Yes","No","No","Yes","Yes"),
+  Used = c("Both","Both","Both","Both","Linear","Both","Both","Both","Cyclic",
+           "Both","Both","Both","Both"),
+  stringsAsFactors = FALSE
+)
+kable(metric_defs, booktabs = TRUE, row.names = FALSE,
+      col.names = c("Metric", "What is compared between P and Q", "Property targeted",
+                    "Ideal", "Scale-inv.", "Used"),
+      caption = "Candidate path-preservation metrics. Property targeted: geometry, ordering, or crossings as a geometric and ordering proxy (connectivity is fixed by construction and not scored; no metric measures homology). Scale-inv.: unchanged by a uniform rescaling of the embedding. This gives six scale-invariant metrics for the path and seven for the cycle.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8) %>%
+  column_spec(2, width = "6cm")
+```
+
+**Composite rank.** At each density, methods were dense-ranked on each metric: by absolute value for log
+ratios, with larger values better for Spearman metrics and smaller values better for
+`CrossingNorm`. A method's composite rank is the mean of its twelve ranks, and its *position* is
+its place from 1 to 16. Ten of the twelve metrics describe geometry, so the composite mainly
+reflects geometry. Equal weights are a convention, not evidence that all metrics matter equally.
+We therefore also computed separate geometry, ordering and crossing composites, a composite that
+gives each of these three properties a weight of one third, composites that omit one metric at a
+time, and Spearman correlations between metric ranks. Composites describe trade-offs, not
+overall superiority.
+
+**Stability and variability.** For each composite we compared every pair of densities using
+Kendall's $\tau$, the proportion of method pairs that reverse order, and the overlap of the top
+three and top five methods. We also recorded the range of each method's positions. The same
+measures were used to compare density with random seeds and with reference construction. For the
+path, we recomputed PC1 and the reference on 20 random 80% subsamples of the cells, with the
+embeddings held fixed. For the cycle, we used the alternative cycles of Section 2.3. For seeds and
+references, we averaged over four densities. The ranges we report are empirical ranges over the
+settings tried, not confidence intervals for other datasets. Stability shows reliability, not
+validity: a metric can be stable while measuring something only weakly related to meaningful
+preservation.
+
+```{r metric-combine, include=FALSE}
+options(fast = TRUE)
+run_metrics <- function(hd, ld) as.data.frame(t(run_lin(as.matrix(hd), as.matrix(ld))))[, M_LIN]
+keep_metrics <- c("LenDistort", "CurvRatio", "SegVarRatio", "SpatSimRatio", "EndpointDisp",
+                  "CurvSpear", "SegLenSpear", "SpatDistSpear",
+                  "Smoothness", "Coil", "Contact", "CrossingNorm")
+
+# On the cycle, Contact uses the circular index separation min(|i-j|, n-|i-j|).
+cyc_run_metrics <- function(hd, ld) {
+  v <- as.data.frame(t(run_cyc(as.matrix(hd), as.matrix(ld))))
+  v$Contact <- v$ContactCirc
+  v[, c("LenDistort","CurvRatio","SegVarRatio","SpatSimRatio","CurvSpear","SegLenSpear",
+        "SpatDistSpear","RadSpreadPres","Smoothness","Coil","Contact","CrossingNorm")]
+}
+```
+
+```{r sweep, include=FALSE}
+metrics_at_pct <- function(p) {
+  idx    <- build_idex(p)
+  W_orig <- prot5[idx, ]
+  out <- do.call(rbind, lapply(tags, function(tag) {
+    ld <- projects[[tag]]$Y[idx, ]
+    m  <- run_metrics(W_orig, ld)
+    m  <- m[, intersect(keep_metrics, names(m)), drop = FALSE]
+    data.frame(Method = tag, m, stringsAsFactors = FALSE, check.names = FALSE)
+  }))
+  out$pct      <- p
+  out$n_points <- length(idx)
+  out
+}
+sweep_df <- do.call(rbind, lapply(pct_grid, metrics_at_pct))
+rownames(sweep_df) <- NULL
+write.csv(sweep_df, "revision2/out/v07_cava_pct_sweep_metrics.csv", row.names = FALSE)
+
+tab10 <- sweep_df[round(sweep_df$pct, 9) == 0.10, ]
+tab10 <- tab10[order(tab10$SpatDistSpear, decreasing = TRUE), ]
+v10 <- function(m, metric, d = 2) f2(tab10[tab10$Method == m, metric], d)
+```
+
+```{r cyc-sweep, include=FALSE}
+cyc_sweep_rows <- list()
+for (lev in names(cyc_levels_q)) {
+  ord <- cyc_build_ordered_path(cyc_levels_q[[lev]])
+  hd  <- cyc_data_hd[ord, , drop = FALSE]
+  for (m in cyc_methods_list) {
+    ld <- cyc_emb[[m]][ord, , drop = FALSE]
+    mm <- cyc_run_metrics(hd, ld)
+    mm$Method   <- m
+    mm$Level    <- lev
+    mm$n_points <- length(ord)
+    cyc_sweep_rows[[length(cyc_sweep_rows) + 1]] <- mm
+  }
+}
+cyc_sweep_df <- dplyr::bind_rows(cyc_sweep_rows)
+cyc_sweep_df$Level <- factor(cyc_sweep_df$Level, levels = names(cyc_levels_q))
+write.csv(cyc_sweep_df, "revision2/out/v07_cytof_loop_density_sweep.csv", row.names = FALSE)
+
+cyc_tabD <- cyc_sweep_df[cyc_sweep_df$Level == "15 nodes", ]
+cyc_tabD <- cyc_tabD[order(cyc_tabD$SpatDistSpear, decreasing = TRUE), ]
+vb <- function(m, metric, d = 3) f2(cyc_tabD[cyc_tabD$Method == m, metric], d)
+n_cyc_hi <- unique(cyc_sweep_df$n_points[cyc_sweep_df$Level == "10%"])
+```
+
+```{r cyc-markers, include=FALSE}
+# Biological check of the PH-derived cycle (Reviewer 1, comment 1): how does each protein
+# vary with arc position around the cycle? Cells: the 10% per-segment band.
+# Model: periodic (two-harmonic) regression on arc position theta in [0, 1);
+# significance by permuting theta among cells (2,000 permutations), BH-adjusted.
+mk_keep  <- cyc_build_ordered_path(0.10)
+mk_theta <- cyc_arc01[mk_keep]
+harm <- function(th) cbind(1, sin(2 * pi * th), cos(2 * pi * th), sin(4 * pi * th), cos(4 * pi * th))
+r2_harm <- function(y, th) {
+  f <- .lm.fit(harm(th), y)
+  1 - sum(f$residuals^2) / sum((y - mean(y))^2)
+}
+grid01 <- seq(0, 1, length.out = 400)
+set.seed(2024)
+n_perm <- 2000
+perm_th <- replicate(n_perm, sample(mk_theta))
+mk_res <- do.call(rbind, lapply(colnames(cyc_data_hd), function(g) {
+  y  <- cyc_data_hd[mk_keep, g]
+  r2 <- r2_harm(y, mk_theta)
+  pr <- apply(perm_th, 2, function(th) r2_harm(y, th))
+  fit <- harm(grid01) %*% .lm.fit(harm(mk_theta), y)$coefficients
+  data.frame(Protein = g, R2 = r2, p = (1 + sum(pr >= r2)) / (n_perm + 1),
+             Peak = grid01[which.max(fit)], Amplitude = diff(range(fit)),
+             stringsAsFactors = FALSE)
+}))
+mk_res$q <- p.adjust(mk_res$p, "BH")
+mk_res <- mk_res[order(-mk_res$R2), ]
+mk_get <- function(g, col) mk_res[mk_res$Protein == g, col]
+mk_strong <- mk_res$Protein[mk_res$R2 > 0.5]
+
+# Phase markers in their expected order through the cycle (G1/S -> S -> G2 -> M)
+phase_markers <- c("pRb", "CycA", "PCNA", "pCDK1", "CycB", "pH3")
+mk_phase <- mk_res[match(phase_markers, mk_res$Protein), ]
+mk_phase_sig <- mk_phase[mk_phase$q < 0.05, ]
+# circular spread of the peaks of the significant phase markers (fraction of the cycle)
+circ_span <- function(x) { x <- sort(x); gaps <- diff(c(x, x[1] + 1)); 1 - max(gaps) }
+mk_peak_span <- circ_span(mk_phase_sig$Peak)
+mk_early_frac <- mean(cyc_cell_type[mk_keep] == "Early")
+pfmt <- function(p) if (p < 0.001) "< 0.001" else f2(p, 3)
+
+# Rule-based phase gating after Behbehani et al. (2012); IdU is not among the 18 proteins, so G1 and S are pooled.
+# G0: Ki-67 < 2; M: pH3 > 2; G2: Ki-67+ and cyclin B > 0.5; G1/S: other Ki-67+ cells.
+gate_phase <- function(cb_thr = 0.5) {
+  X <- cyc_data_hd
+  factor(ifelse(X[, "pH3"] > 2, "M", ifelse(X[, "Ki-67"] < 2, "G0",
+         ifelse(X[, "CycB"] > cb_thr, "G2", "G1/S"))), levels = c("G0", "G1/S", "G2", "M"))
+}
+cyc_phase <- gate_phase()
+circ_mean <- function(x) (atan2(mean(sin(2 * pi * x)), mean(cos(2 * pi * x))) / (2 * pi)) %% 1
+circ_dist <- function(a, b) { d <- abs(a - b) %% 1; pmin(d, 1 - d) }
+gate_tab <- table(Phase = cyc_phase[mk_keep],
+                  Sector = cut(mk_theta, seq(0, 1, 0.1), include.lowest = TRUE))
+gate_n     <- table(cyc_phase[mk_keep])
+gate_mean  <- tapply(mk_theta, cyc_phase[mk_keep], circ_mean)
+# G0 vs cycling: fraction of cycling cells in the half of the cycle opposite the G0 mean
+gate_cyc_opp <- mean(circ_dist(mk_theta[cyc_phase[mk_keep] != "G0"], gate_mean["G0"]) > 0.25)
+gate_g0_opp  <- mean(circ_dist(mk_theta[cyc_phase[mk_keep] == "G0"], gate_mean["G0"]) > 0.25)
+# G1/S vs G2 separation at three cyclin B thresholds
+gate_sens <- do.call(rbind, lapply(c(0.3, 0.5, 0.75), function(t) {
+  ph <- gate_phase(t)[mk_keep]
+  data.frame(thr = t, nG1S = sum(ph == "G1/S"), nG2 = sum(ph == "G2"),
+             d = circ_dist(circ_mean(mk_theta[ph == "G1/S"]), circ_mean(mk_theta[ph == "G2"])))
+}))
+```
+
+```{r ranks, include=FALSE}
+metric_direction <- c(
+  LenDistort="lograt", CurvRatio="lograt", SegVarRatio="lograt",
+  SpatSimRatio="lograt", EndpointDisp="lograt",
+  CurvSpear="higher", SegLenSpear="higher", SpatDistSpear="higher",
+  Smoothness="lograt", Coil="lograt", Contact="lograt", CrossingNorm="lower"
+)
+cyc_metric_direction <- c(
+  LenDistort="lograt", CurvRatio="lograt", SegVarRatio="lograt", SpatSimRatio="lograt",
+  CurvSpear="higher", SegLenSpear="higher", SpatDistSpear="higher", RadSpreadPres="higher",
+  Smoothness="lograt", Coil="lograt", Contact="lograt", CrossingNorm="lower"
+)
+dense_rank_helper <- function(x) match(x, sort(unique(x)))
+rank_for_metric <- function(v, direction) {
+  switch(direction,
+    lograt = dense_rank_helper(abs(v)),
+    higher = dense_rank_helper(-v),
+    lower  = dense_rank_helper(v))
+}
+
+# Linear: per-metric and composite ranks at each threshold
+rank_df <- do.call(rbind, lapply(pct_grid, function(p) {
+  sub <- sweep_df[sweep_df$pct == p, ]
+  avail <- intersect(names(metric_direction), names(sub))
+  all_ranks <- sapply(avail, function(m) rank_for_metric(sub[[m]], metric_direction[[m]]))
+  colnames(all_ranks) <- paste0("Rank_", colnames(all_ranks))
+  cbind(data.frame(Method = sub$Method, pct = p, n_points = sub$n_points,
+                   Rank_Composite = rowMeans(all_ranks, na.rm = TRUE),
+                   stringsAsFactors = FALSE),
+        as.data.frame(all_ranks))
+}))
+rank_df$pct_label <- paste0(round(rank_df$pct * 100), "%")
+
+# Cyclic: per-metric and composite ranks at each density level
+cyc_rank_df <- do.call(rbind, lapply(levels(cyc_sweep_df$Level), function(lev) {
+  sub <- cyc_sweep_df[cyc_sweep_df$Level == lev, ]
+  avail <- intersect(names(cyc_metric_direction), names(sub))
+  rk <- sapply(avail, function(m) rank_for_metric(sub[[m]], cyc_metric_direction[[m]]))
+  colnames(rk) <- paste0("Rank_", colnames(rk))
+  cbind(data.frame(Method = sub$Method, Level = lev,
+                   Rank_Composite = rowMeans(rk, na.rm = TRUE), stringsAsFactors = FALSE),
+        as.data.frame(rk))
+}))
+
+# Positions (1 = best of 16) at each density, for Figure 4 and the text
+pos_by <- function(df, lev_col) {
+  do.call(rbind, lapply(split(df, df[[lev_col]]), function(s)
+    data.frame(Method = s$Method, Level = as.character(s[[lev_col]][1]),
+               Composite = s$Rank_Composite,
+               Position = rank(s$Rank_Composite, ties.method = "min"))))
+}
+lin_pos <- pos_by(rank_df, "pct_label");  lin_pos$Topology <- "PC1-defined reference path"
+cyc_pos <- pos_by(cyc_rank_df, "Level");  cyc_pos$Topology <- "PH-derived reference cycle"
+
+pos_summary <- function(pp) {
+  s <- do.call(rbind, lapply(split(pp, pp$Method), function(d)
+    data.frame(Method = d$Method[1], MeanComp = mean(d$Composite),
+               MinComp = min(d$Composite), MaxComp = max(d$Composite),
+               MeanPos = mean(d$Position), PosRange = diff(range(d$Position)))))
+  s[order(s$MeanComp), ]
+}
+lin_sum <- pos_summary(lin_pos)
+cyc_sum <- pos_summary(cyc_pos)
+top_lin <- head(lin_sum$Method, 6); bot_lin <- tail(lin_sum$Method, 5)
+top_cyc <- head(cyc_sum$Method, 4); bot_cyc <- tail(cyc_sum$Method, 4)
+cross_lin <- max(lin_sum$MaxComp[lin_sum$Method %in% top_lin]) <
+             min(lin_sum$MinComp[lin_sum$Method %in% bot_lin])
+cross_cyc <- max(cyc_sum$MaxComp[cyc_sum$Method %in% top_cyc]) <
+             min(cyc_sum$MinComp[cyc_sum$Method %in% bot_cyc])
+lin_rho <- cor(rank_df$Rank_Composite[rank_df$pct_label == "1%"],
+               rank_df$Rank_Composite[rank_df$pct_label == "10%"][
+                 match(rank_df$Method[rank_df$pct_label == "1%"],
+                       rank_df$Method[rank_df$pct_label == "10%"])],
+               method = "spearman")
+cyc_rho <- with(cyc_rank_df, cor(Rank_Composite[Level == "15 nodes"],
+               Rank_Composite[Level == "10%"][match(Method[Level == "15 nodes"],
+                                                     Method[Level == "10%"])],
+               method = "spearman"))
+pc <- function(x) paste(x, collapse = ", ")
+```
+
+```{r topoae, include=FALSE}
+# Topology-preserving baseline (Reviewer 1, comment 2). Embeddings come from
+# topoae/topoae_official.py (authors' code): a topological autoencoder (TOPOAE; Moor et al., 2020) and the same
+# autoencoder without the topological loss (AE), three seeds each. Here they are scored
+# with the same paths and metrics as the 16 methods and ranked among 18 methods
+# (16 + TOPOAE + AE of one seed). The 16-method results above are unchanged.
+tae_seeds <- 1:3; tae_meths <- c("TOPOAE", "AE")
+read_emb <- function(data, mt, sd)
+  align_global(read.csv(sprintf("topoae/emb_%s_%s_s%d.csv", data, mt, sd)),
+               if (data == "linear") prot5 else cyc_data_hd)
+
+tae_lin <- do.call(rbind, lapply(tae_seeds, function(sd) do.call(rbind, lapply(tae_meths, function(mt) {
+  Y <- read_emb("linear", mt, sd)
+  do.call(rbind, lapply(pct_grid, function(p) { ix <- build_idex(p)
+    cbind(Method = mt, seed = sd, run_metrics(prot5[ix, ], Y[ix, ]), pct = p) })) }))))
+tae_cyc <- do.call(rbind, lapply(tae_seeds, function(sd) do.call(rbind, lapply(tae_meths, function(mt) {
+  Y <- read_emb("cyclic", mt, sd)
+  do.call(rbind, lapply(names(cyc_levels_q), function(lev) { ix <- cyc_build_ordered_path(cyc_levels_q[[lev]])
+    cbind(cyc_run_metrics(cyc_data_hd[ix, ], Y[ix, ]), Method = mt, seed = sd, Level = lev) })) }))))
+
+inv_metrics <- c("CurvRatio", "CurvSpear", "SegLenSpear", "SpatDistSpear", "RadSpreadPres",
+                 "Contact", "CrossingNorm")
+pos18 <- function(df, lev, dirs) do.call(rbind, lapply(split(df, df[[lev]]), function(s) {
+  r <- sapply(names(dirs), function(m) rank_for_metric(s[[m]], dirs[[m]]))
+  data.frame(Method = s$Method,
+             Pos    = rank(rowMeans(r), ties.method = "min"),
+             PosInv = rank(rowMeans(r[, intersect(colnames(r), inv_metrics)]), ties.method = "min"))
+}))
+tae_tab <- do.call(rbind, lapply(tae_seeds, function(sd) {
+  pl <- pos18(rbind(sweep_df[, c("Method", names(metric_direction), "pct")],
+                    tae_lin[tae_lin$seed == sd, c("Method", names(metric_direction), "pct")]),
+              "pct", metric_direction)
+  pcy <- pos18(rbind(as.data.frame(cyc_sweep_df)[, c("Method", names(cyc_metric_direction), "Level")],
+                     tae_cyc[tae_cyc$seed == sd, c("Method", names(cyc_metric_direction), "Level")]),
+               "Level", cyc_metric_direction)
+  do.call(rbind, lapply(tae_meths, function(mt) {
+    l10 <- tae_lin[tae_lin$seed == sd & tae_lin$Method == mt & abs(tae_lin$pct - 0.10) < 1e-9, ]
+    c15 <- tae_cyc[tae_cyc$seed == sd & tae_cyc$Method == mt & tae_cyc$Level == "15 nodes", ]
+    data.frame(Seed = sd, Method = mt,
+               LinPos = mean(pl$Pos[pl$Method == mt]), LinPosInv = mean(pl$PosInv[pl$Method == mt]),
+               LinSDS = l10$SpatDistSpear, LinCross = l10$CrossingNorm,
+               CycPos = mean(pcy$Pos[pcy$Method == mt]), CycPosInv = mean(pcy$PosInv[pcy$Method == mt]),
+               CycSDS = c15$SpatDistSpear, CycCross = c15$CrossingNorm)
+  }))
+}))
+tt  <- function(mt, col) tae_tab[tae_tab$Method == mt, col]
+tae_better_sds <- sum(tt("TOPOAE", "LinSDS") > tt("AE", "LinSDS")) +
+                  sum(tt("TOPOAE", "CycSDS") > tt("AE", "CycSDS"))
+tae_better_inv <- sum(tt("TOPOAE", "LinPosInv") < tt("AE", "LinPosInv")) +
+                  sum(tt("TOPOAE", "CycPosInv") < tt("AE", "CycPosInv"))
+tae_recon <- read.csv("topoae/training_log_official.csv")
+# coordinate scale of the autoencoder embeddings (mean SD per axis)
+tae_coord_sd <- mean(sapply(list.files("topoae", "^emb_.*\\.csv$", full.names = TRUE),
+                            function(f) mean(apply(read.csv(f), 2, sd))))
+rng <- function(x, d = 1) paste0(f2(min(x), d), "–", f2(max(x), d))
+```
+
+```{r rev-results, include=FALSE}
+rv <- function(f) read.csv(file.path("revision2/out", f), check.names = FALSE)
+st <- rv("stability_by_composite.csv"); vs <- rv("variability_sources.csv"); dw <- rv("density_vs_width_summary.csv")
+ps <- rv("positions_summary.csv"); iv <- rv("position_intervals.csv"); loo <- rv("leave_one_metric_out.csv")
+h1t <- rv("h1_embeddings.csv"); pert <- rv("perturbations.csv"); rpp <- readRDS("revision2/out/random_projection_positions.rds")
+P_ <- "PRIMARY: aligned, 12 metrics"; SUB_ <- "Submitted: raw, 12 metrics, Coil high"
+LS_ <- "Aligned on path cells (LS), 12 metrics"
+stv <- function(k, n, col) { v <- st[st$Structure == k & st$Composite == n, col]; stopifnot(length(v) == 1); v }
+vsv <- function(k, src, col = "tau") { v <- vs[vs$Structure == k & startsWith(vs$Source, src), col]; stopifnot(length(v) == 1); v }
+psr <- function(k, m) { v <- ps[ps$Structure == k & ps$Method == m, ]; paste0(v$minpos, "–", v$maxpos) }
+pct <- function(x) paste0(round(100 * x), "%")
+pv <- function(d, col) pert[pert$Distortion == d, col]
+```
+
+# Results
+
+## Reference structures
+
+Figure 1 shows the two reference structures in the PCA plane of their own data. The PC1-defined
+path at the 10% threshold (`r n_lin_hi` cells) runs along the main axis of cluster 6
+(Figure 1A). Figure S1 shows the cluster in the context of the full dataset. The PH-derived reference cycle (Figure 1B)
+is shown with its 10% per-segment band (`r n_cyc_hi` cells). The first two principal components explain 78% of the variance in the
+cyclic data but only 25% in the path data. Neither figure shows that a reference path is planar.
+
+```{r fig1-reference, fig.width=12, fig.height=5.6, out.width="100%", fig.cap="Reference structures, shown in the first two principal components of their own data. (A) PC1-defined reference path in CAVA cluster 6 (CITE-seq, 51 proteins) at the 10\\% threshold. Grey: all 3,096 cluster cells; coloured line: the ordered reference path, from its PC1 minimum (dark purple) to its PC1 maximum (yellow). (B) PH-derived reference cycle in the B-cell CyTOF data (456 cells, 18 proteins). Grey: all cells; black polygon with open circles: the 15-node representative cycle; green points: cells of the 10\\% per-segment band."}
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 2.5, 1))
+
+S <- spca@scores[, 1:2]
+plot(S, pch = 16, cex = 0.35, col = "grey60", xlab = "PC1", ylab = "PC2")
+W <- S[idex, ]; n <- nrow(W)
+segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = hcl.colors(n - 1, "viridis"), lwd = 2.5)
+mtext("A", side = 3, line = 0.8, adj = -0.1, cex = 1.5, font = 2)
+
+cpca  <- prcomp(cyc_data_hd, center = TRUE, scale. = FALSE)$x[, 1:2]
+ord10 <- cyc_build_ordered_path(0.10)
+plot(cpca, pch = 16, cex = 0.45, col = "grey60", xlab = "PC1", ylab = "PC2")
+points(cpca[ord10, ], pch = 16, cex = 0.8, col = "#009E73")
+polygon(cpca[cyc_loop_idx, ], border = "black", lwd = 2)
+points(cpca[cyc_loop_idx, ], pch = 21, bg = "white", cex = 1.2)
+mtext("B", side = 3, line = 0.8, adj = -0.1, cex = 1.5, font = 2)
+```
+
+## PC1-defined reference path
+
+Figure 2 shows the reference path in each of the 16 embeddings at the 10% threshold, coloured
+from start to end. Figure S2 shows the embeddings coloured by Mercator sub-cluster. With the
+colour gradient, loss of ordering shows up directly as colours mixing. The linear projections
+(CNPE, LPMIP) and MDS keep a monotone colour progression. UMAP and t-SNE keep local runs of
+colour but fold them back on each other, bringing distant parts of the path together. LPP,
+NNP and the feature-selection methods (PFA, FOSMOD) have the most self-crossings
+(`CrossingNorm`, Table S2), so their colours mix across the whole path.
+
+```{r fig2-linear-paths, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="The PC1-defined reference path (10\\% threshold) in each of the 16 two-dimensional embeddings of CAVA cluster 6. Grey: all cluster cells. The path is drawn by joining consecutive path cells in their original PC1 order and is coloured from start (PC1 minimum, dark purple) to end (PC1 maximum, yellow), so mixed colours indicate loss of ordering. Axes are the two embedding coordinates and are not comparable across panels."}
+opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
+n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
+for (tag in tags) {
+  Y <- projects[[tag]]$Y; W <- Y[idex, ]
+  plot(Y, col = "grey60", pch = 16, cex = 0.3, main = tag,
+       xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+  segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = gcol, lwd = 1.6)
+}
+mtext("Path colour: start (PC1 minimum, dark purple) to end (PC1 maximum, yellow)",
+      side = 1, outer = TRUE, line = 1, cex = 0.9)
+par(opar)
+```
+
+Tables S1–S2 give all twelve metrics at the 10% threshold after scale alignment. The rank-based
+global measure `SpatDistSpear` was above 0.80 for LPMIP (`r v10("LPMIP","SpatDistSpear",3)`), DM,
+MDS (`r v10("MDS","SpatDistSpear",3)`), SPMDS, DVE, CISOMAP and CNPE, and at or just below 0.80 for
+LAPEIG. It was lower for SPE, PHATE, UMAP (`r v10("UMAP","SpatDistSpear",3)`), TSNE
+(`r v10("TSNE","SpatDistSpear",3)`) and FOSMOD, and below 0.30 for PFA, NNP and LPP, where most of
+the global distance order along the path is lost. `CrossingNorm` was zero for MDS and highest for
+LPP (`r v10("LPP","CrossingNorm",3)`) and NNP (`r v10("NNP","CrossingNorm",3)`). With exact
+counting, SPMDS has a value of `r v10("SPMDS","CrossingNorm",4)`, not zero as previously reported.
+
+Different metrics favour different methods. UMAP ranks above MDS on the twelve-metric composite,
+although MDS has the higher `SpatDistSpear` and fewer crossings. A composite therefore does not
+show that one method preserves the path better in every respect. Alignment also removed most of
+the extreme values produced by small eigenvector coordinates. For example, `LenDistort` for SPMDS
+changed from −8.69 to `r sub("-", "−", v10("SPMDS","LenDistort"))`.
+
+## PH-derived reference cycle
+
+Figure 3 shows the 15-node baseline cycle in each of the 16 embeddings, coloured from start to
+end as in Figure 2. Figure S6 shows the same embeddings coloured by B-cell type. The cycle lies
+mainly among the early B cells: `r n_loop_early` of its 15 nodes and
+`r round(100 * mk_early_frac)`% of the 10%-band cells are early (proliferating) B cells.
+Figures S9–S19 show each of the eleven densities separately, coloured by arc position. By eye, the drawn polygon stays open in several of the
+linear and distance-preserving embeddings. This describes the drawing, not the homology of the data. The polygon is stretched into an elongated shape in the spectral
+embeddings (LAPEIG, DVE). In UMAP and t-SNE it spans separated groups of cells. It collapses
+or zigzags under LPP and the feature-selection methods.
+
+```{r fig3-cyclic-overlay, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="The PH-derived reference cycle (15-node baseline) in each of the 16 two-dimensional embeddings of the B-cell data. Grey: all 456 cells. The cycle is drawn by joining consecutive nodes in their order around the cycle, closing the last node to the first, and is coloured from start (dark purple) to end (yellow); the start and direction are arbitrary. Mixed colours or crossing edges indicate loss of the cyclic ordering. Axes are the two embedding coordinates and are not comparable across panels."}
+opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
+nc <- length(cyc_loop_idx); ccol <- hcl.colors(nc, "viridis")
+for (m in cyc_methods_list) {
+  Y <- cyc_emb[[m]]; W <- Y[cyc_loop_idx, , drop = FALSE]; W2 <- W[c(2:nc, 1), , drop = FALSE]
+  plot(Y, col = "grey60", pch = 16, cex = 0.45, main = m,
+       xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+  segments(W[, 1], W[, 2], W2[, 1], W2[, 2], col = ccol, lwd = 2.2)
+  points(W, pch = 21, bg = ccol, col = "black", cex = 1.1)
+}
+mtext("Cycle colour: start (dark purple) to end (yellow) around the 15 nodes",
+      side = 1, outer = TRUE, line = 1, cex = 0.9)
+par(opar)
+```
+
+At the 15-node baseline (Tables S8–S9), `SpatDistSpear` was highest for
+CNPE (`r vb("CNPE","SpatDistSpear")`), MDS (`r vb("MDS","SpatDistSpear")`),
+LPMIP (`r vb("LPMIP","SpatDistSpear")`), CISOMAP (`r vb("CISOMAP","SpatDistSpear")`) and
+SPE (`r vb("SPE","SpatDistSpear")`). It was intermediate for DM, PHATE, DVE, LAPEIG and SPMDS
+(0.70–0.76), lower for UMAP
+(`r vb("UMAP","SpatDistSpear")`) and TSNE (`r vb("TSNE","SpatDistSpear")`), and close to zero for
+LPP (`r vb("LPP","SpatDistSpear")`).
+
+**Biological check of the cycle.** The cycle separated Ki-67$^+$ cycling from Ki-67$^-$
+quiescent cells but did not follow the ordered cell-cycle phases (Supplementary Note; Tables
+S15–S16, Figure S20). The same proteins were used to build the cycle and to describe it, so this
+check is descriptive, not independent validation. We therefore treat it as a
+proliferation-related geometric test structure, not a cell-cycle trajectory.
+
+## Sensitivity to reference-path density
+
+Metric values changed with density (Figures S3 and S7; Tables S3 and S10–S11), but not always in
+the same direction. For example, `SpatDistSpear` fell on average between the 1% and 10%
+thresholds on the path, but rose between the baseline and the 10% band on the cycle.
+
+**Scale accounts for much of the stability on the path** (Table 3). With the submitted scoring,
+the mean $\tau$ over all pairs of densities was `r f2(stv("L", SUB_, "tau_mean"))` for the path and
+`r f2(stv("C", SUB_, "tau_mean"))` for the cycle. After alignment, it fell to
+`r f2(stv("L", P_, "tau_mean"))` and `r f2(stv("C", P_, "tau_mean"))`. Between any two densities,
+`r pct(stv("L", P_, "rev_mean"))` (path) and `r pct(stv("C", P_, "rev_mean"))` (cycle) of method
+pairs reversed order on average (maximum `r pct(stv("L", P_, "rev_max"))` and
+`r pct(stv("C", P_, "rev_max"))`). Positions moved by up to `r stv("L", P_, "maxrange")` and
+`r stv("C", P_, "maxrange")` places. Between the two extreme densities, the Spearman correlation
+of the composite ranks was `r f2(stv("L", P_, "rho_ends"))` for the path and
+`r f2(stv("C", P_, "rho_ends"))` for the cycle. The values reported in the submitted version were
+0.91 and 0.90. Recomputing them with the submitted scoring and the explicit order of tied cells
+(Section 2.4) gives `r f2(stv("L", SUB_, "rho_ends"))` and `r f2(stv("C", SUB_, "rho_ends"))`; only
+the cycle is affected by that order. The scale-dependent metrics show why stability fell. On raw coordinates, their mean $\tau$ was
+`r f2(stv("L", "Scale-dependent only, raw", "tau_mean"))` for the path, compared with
+`r f2(stv("L", "Scale-dependent only, aligned", "tau_mean"))` after alignment and
+`r f2(stv("L", "Scale-invariant only", "tau_mean"))` for the scale-invariant metrics. For the
+cycle, the three values were `r f2(stv("C", "Scale-dependent only, raw", "tau_mean"))`,
+`r f2(stv("C", "Scale-dependent only, aligned", "tau_mean"))` and
+`r f2(stv("C", "Scale-invariant only", "tau_mean"))`. Other scoring details also changed between
+the submitted and revised composites (Section 2.6). However, the raw twelve-metric composite with
+`Coil` ranked towards 0 and the other corrections was still close to the submitted one (mean
+$\tau$ `r f2(stv("L", "Raw, 12 metrics, Coil to 0", "tau_mean"))` and
+`r f2(stv("C", "Raw, 12 metrics, Coil to 0", "tau_mean"))`), so most of the change came with
+alignment. Least-squares alignment on the path cells led to the same conclusion (mean $\tau$
+`r f2(stv("L", LS_, "tau_mean"))` and `r f2(stv("C", LS_, "tau_mean"))`), as did omitting DVE
+(`r f2(stv("L", "Aligned, without DVE (15 methods)", "tau_mean"))` and
+`r f2(stv("C", "Aligned, without DVE (15 methods)", "tau_mean"))`).
+
+**Some positions were stable and many were not** (Figure 4). On the path, t-SNE and UMAP were
+always in positions 1–2, and NNP (`r psr("L","NNP")`) and LPP (`r psr("L","LPP")`) stayed near the
+bottom. In contrast, CNPE ranged over `r psr("L","CNPE")` and PHATE over `r psr("L","PHATE")`. On
+the cycle, CNPE, LPMIP, MDS, SPE and CISOMAP were always in the top six, LPP was always 16th and
+NNP ranged over `r psr("C","NNP")`. The composite scores of the groups called "best" and "worst"
+in the previous version now overlap across densities on both structures. If groups of the same
+sizes are chosen again from the revised rankings, they `r if (cross_lin) "do not overlap" else "overlap"`
+on the path and `r if (cross_cyc) "do not overlap" else "overlap"` on the cycle. Groups chosen from
+the same rankings that are used to compare them cannot validate those rankings, so we describe
+individual positions instead.
+
+**Scoring choices matter** (Tables S18–S19, Figure S22). On the path, the submitted and revised
+mean composites agreed only modestly ($\tau$ = `r f2(stv("L", SUB_, "tau_vs_primary"))`). LAPEIG,
+for example, moved from 13th to 3rd. The two alignment methods agreed better, but not completely
+($\tau$ = `r f2(stv("L", LS_, "tau_vs_primary"))`). Omitting `Coil` changed density stability
+only slightly (mean $\tau$ `r f2(stv("L", "Aligned, without Coil", "tau_mean"))` and
+`r f2(stv("C", "Aligned, without Coil", "tau_mean"))`). When each metric was omitted in turn, mean
+$\tau$ stayed between `r f2(min(loo$tau_mean[loo$Structure == "L"]))` and
+`r f2(max(loo$tau_mean[loo$Structure == "L"]))` on the path, and between
+`r f2(min(loo$tau_mean[loo$Structure == "C"]))` and `r f2(max(loo$tau_mean[loo$Structure == "C"]))`
+on the cycle, although positions could shift by up to `r max(loo$maxshift_vs_primary)` places.
+Several metrics carry similar information. The strongest rank correlations were between
+`SpatDistSpear` and `CrossingNorm` (0.91, path) and between `SpatDistSpear` and `RadSpreadPres`
+(0.97, cycle), so equal weights count some information more than once. Giving geometry, ordering
+and crossings equal weight changed several positions (Table S20). On the cycle, PHATE then had
+the best mean composite. On the path, t-SNE and UMAP had the two best mean composites under all
+four revised scorings examined (primary, path-cell alignment, scale-invariant and
+property-balanced). At individual densities, however, they ranged over positions 1–6 and 1–8 with
+the scale-invariant metrics.
+
+```{r tbl3-stability}
+t3 <- c("Submitted scoring (raw; Coil higher is better)" = SUB_, "Primary: scale-aligned, 12 metrics" = P_,
+        "Aligned on path cells (least squares)" = LS_, "Scale-invariant metrics only" = "Scale-invariant only",
+        "Scale-dependent metrics, raw" = "Scale-dependent only, raw",
+        "Scale-dependent metrics, aligned" = "Scale-dependent only, aligned",
+        "Property-balanced (aligned)" = "Property-balanced (1/3 each)")
+t3df <- do.call(rbind, lapply(c("L", "C"), function(k) data.frame(
+  Structure = ifelse(k == "L", "Path", "Cycle"), Composite = names(t3),
+  tau   = sapply(t3, function(n) sprintf("%.2f (%.2f)", stv(k, n, "tau_mean"), stv(k, n, "tau_min"))),
+  rev   = sapply(t3, function(n) sprintf("%.0f (%.0f)", 100 * stv(k, n, "rev_mean"), 100 * stv(k, n, "rev_max"))),
+  top3  = sapply(t3, function(n) f2(stv(k, n, "top3"))), top5 = sapply(t3, function(n) f2(stv(k, n, "top5"))),
+  range = sapply(t3, function(n) stv(k, n, "maxrange")))))
+kable(t3df, row.names = FALSE, booktabs = TRUE,
+      col.names = c("Structure", "Composite", "Mean tau (min)", "Reversed pairs, mean % (max)", "Top-3 overlap", "Top-5 overlap", "Max. position range"),
+      caption = "Agreement between rankings of the 16 DR methods over all pairs of reference densities (10 for the path, 11 for the cycle). Tau: Kendall's rank correlation. Reversed pairs: method pairs whose order differs between two densities. Overlaps are mean proportions. Position range: the largest difference between any one method's best and worst positions.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
+```
+
+```{r fig4-rank-stability, fig.width=12.5, fig.height=6.5, out.width="100%", fig.cap="Position of each DR method among the 16 methods (1 = best scale-aligned composite rank) at every reference density, for the PC1-defined reference path (left; 1–10\\% of cells nearest PC1) and the PH-derived reference cycle (right; 15-node baseline and 1–10\\% per-segment bands). Rows are ordered by mean composite rank on the linear path. Method families in parentheses: LP, linear projection; DP, distance preserving; SG, spectral graph; DF, diffusion; NE, neighbour embedding; FS, feature selection. The last column of each panel gives the range and SD of each method's positions across densities."}
+pos_all <- rbind(lin_pos, cyc_pos)
+rng4 <- do.call(rbind, lapply(split(pos_all, paste(pos_all$Topology, pos_all$Method)), function(d)
+  data.frame(Method = d$Method[1], Level = "Range (SD)", Composite = NA, Position = NA, Topology = d$Topology[1],
+             Label = paste0(min(d$Position), "–", max(d$Position), intToUtf8(10), "(", f2(sd(d$Position), 1), ")"))))
+pos_all$Label <- as.character(pos_all$Position)
+pos_all <- rbind(pos_all, rng4)
+pos_all$Level <- factor(pos_all$Level, levels = c("15 nodes", paste0(1:10, "%"), "Range (SD)"))
+row_order <- lin_sum$Method
+lab <- setNames(paste0(row_order, " (", family_df$Code[match(row_order, family_df$Method)], ")"),
+                row_order)
+pos_all$Row <- factor(lab[pos_all$Method], levels = rev(lab))
+ggplot(pos_all, aes(Level, Row, fill = Position)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = Label, colour = !is.na(Position) & Position > 8), size = 2.3, lineheight = 0.8, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "black")) +
+  scale_fill_viridis_c(direction = -1, name = "Position\n(1 = best)", breaks = c(1, 4, 8, 12, 16), na.value = "white") +
+  facet_grid(~ Topology, scales = "free_x", space = "free_x") +
+  labs(x = "Reference density", y = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid = element_blank(), axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.text = element_text(face = "bold"))
+```
+
+## Density compared with other sources of variation
+
+**Number of cells and band width** (Table 4). Both affected the rankings, and by similar amounts.
+The mean $\tau$ between settings was `r f2(dw$tau_between_settings_mean[1])` (path) and
+`r f2(dw$tau_between_settings_mean[3])` (cycle) when only the number of cells changed, and
+`r f2(dw$tau_between_settings_mean[2])` and `r f2(dw$tau_between_settings_mean[4])` when only the
+width changed. The choice of cells also mattered. With the settings fixed, the mean $\tau$ between
+individual draws was 0.45–0.59 (path) and 0.70–0.71 (cycle) across the two designs. In design A,
+agreement between draws rose with the number of cells, from 0.46 at 31 cells to 0.67 at 217 on the
+path, and from 0.65 at 38 to 0.78 at 157 on the cycle. Larger draws also share more cells, which
+accounts for some of this increase. Most between-setting values average 30 draws per setting,
+whereas between-draw values compare single draws, so their sizes are not directly comparable.
+Settings with only one possible draw are not averaged.
+
+**Random seeds and reference construction** (Table 4). With the other factors fixed, density
+changed rankings about as much as reference construction did. For the path, the mean $\tau$ was
+`r f2(vsv("Linear", "Reference density"))` across densities and
+`r f2(vsv("Linear", "Reference resampling"))` across references rebuilt from 80% of the cells. For
+the cycle, it was `r f2(vsv("Cyclic", "Reference density"))` across densities,
+`r f2(vsv("Cyclic", "Alternative"))` across representatives of the same class and
+`r f2(vsv("Cyclic", "PH on 90%"))` across cycles from 90% subsamples. Agreement across seeds was
+higher (`r f2(vsv("Linear", "DR random seed"))` and `r f2(vsv("Cyclic", "DR random seed"))`). Only
+5 of the 16 methods were re-run, however, so the composite understates how much those five vary.
+For example, the median correlation between the pairwise distances of NNP embeddings from
+different seeds was only 0.05 on the path data. Density is therefore **not a minor source of
+variation** here. Conclusions about density also held across seeds: with four widely spaced
+densities, the mean $\tau$ between densities had a median of 0.53 (2.5–97.5% range 0.48–0.58) over
+10 seeds for the path, and 0.65 (0.57–0.70) over 20 seeds for the cycle. Over seeds and these four
+densities, t-SNE and UMAP stayed in about the top two positions on the path, and LPP stayed in
+about positions 14–16 on the path and 16 on the cycle (Table S21).
+
+**Alternative cycles.** All 20 reordered computations returned a class with the same birth and
+death as the original. The representative was one simple closed loop in 16 of them. All 16 loops
+were different, and each shared only 6–11 of its cells with the 15-node cycle. Of the 20
+computations on 90% subsamples, 19 gave a simple loop (18 of them distinct), but only 11 of the 20
+had the original birth and death. One loop shared no cells with the original. The five
+representatives that were not simple loops could not be ordered and were not scored, so this
+analysis may understate the uncertainty in the reference.
+
+```{r tbl4-sources}
+t4 <- rbind(
+  data.frame(Structure = ifelse(vs$Structure == "Linear", "Path", "Cycle"), Source = vs$Source, tau = vs$tau, rev = vs$rev),
+  data.frame(Structure = ifelse(dw$Structure == "L", "Path", "Cycle"),
+             Source = ifelse(startsWith(dw$Design, "A"), "Design A: cell number varies, 10% band (6 sizes, draws averaged)",
+                             "Design B: band width varies, cell number fixed (10 widths, draws averaged)"),
+             tau = dw$tau_between_settings_mean, rev = dw$reversed_pairs_mean))
+t4 <- t4[order(t4$Structure == "Cycle"), ]
+kable(data.frame(t4[, 1:2], tau = f2(t4$tau), rev = round(100 * t4$rev)), row.names = FALSE, booktabs = TRUE,
+      col.names = c("Structure", "What varies (everything else fixed)", "Mean tau", "Reversed pairs (%)"),
+      caption = "How much different sources of variation change the rankings of the 16 DR methods (scale-aligned composite): mean agreement over all pairs of settings. Seed and reference-construction rows are averaged over four densities. Only the five stochastic methods were re-run for the seed rows. The number and spacing of settings differ between rows, and designs A and B average up to 30 draws per setting, so small differences between rows should not be over-interpreted.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
+```
+
+## Structures, controls and limits of the metrics
+
+**Differences between structures.** The mean composites of the two structures agreed weakly
+(Spearman $\rho$ = 0.27). A linear projection can create crossings even in a path that has none,
+unless the path lies almost in a plane and the projection keeps that plane. Neither condition was
+established here, and the first two principal components explain only 25% of the variance in the
+path data. The good results of some linear and distance-preserving methods on the cycle are
+therefore observations about this dataset, not consequences of linearity. LPP, which is also
+linear, ranked last on both structures.
+
+**PCA and random projections.** MDS equals PCA here. Its mean composite placed it
+`r ps$primary[ps$Structure == "L" & ps$Method == "MDS"]`th on the path and
+`r ps$primary[ps$Structure == "C" & ps$Method == "MDS"]`rd on the cycle. Averaged over four
+densities and ranked as a 17th method, the 20 random projections had a median position of
+`r f2(median(rpp$lin), 1)` on the path (range `r f2(min(rpp$lin), 1)`–`r f2(max(rpp$lin), 1)`) and
+`r f2(median(rpp$cyc), 1)` on the cycle (`r f2(min(rpp$cyc), 1)`–`r f2(max(rpp$cyc), 1)`). A
+middle position, or sometimes a fairly high one, is therefore not evidence of good preservation.
+
+**Synthetic structures.** On the synthetic data, MDS had the best mean position on both shapes
+(Table S22), as expected for flat structures with isotropic noise. Method positions agreed with
+those on the real data moderately for the circle and the cycle ($\rho$ = 0.74), but weakly for the
+line and the path ($\rho$ = 0.39). UMAP, which was always in the top two on the real path, had a
+mean position of 10.0 of 17 on the synthetic line. Its lead on the real path is therefore specific
+to that dataset, reference and scoring, and is not a general recommendation. Density also
+affected rankings on the synthetic data: mean $\tau$ between densities was 0.63–0.76 for the line
+and 0.68–0.80 for the circle across datasets, although only the number of cells changed.
+
+**Crossings are not homology** (Tables S23–S24). We applied controlled distortions to a noisy
+circle of 100 points. Flattening it onto a line removed almost all of its 1-dimensional
+persistence (largest $H_1$ persistence `r f2(pv("None (2-D circle)", "H1top"))` before and
+`r f2(pv("Flattened to a line", "H1top"))` after) but caused
+`r pv("Flattened to a line", "Crossings")` crossings. Scrambling the local order of the points
+caused `r pv("Local order scrambled", "Crossings")` crossings but left the point cloud, and so
+its persistence, unchanged. The one crossing of a figure-eight gave a `CrossingNorm` of only
+`r sprintf("%.4f", pv("Figure-eight (crossing)", "CrossingNorm"))`. Metrics of ordering and
+geometry responded to several distortions, and no single metric identified them all. With
+alignment, shrinking the circle 100-fold changed no score. We also computed the $H_1$ persistence
+of all 456 cells in each cyclic embedding. Across the 16 methods, more crossings went with
+*larger* maximum $H_1$ persistence (Spearman $\rho$ = 0.54 with `CrossingNorm` at 10%), so fewer
+crossings did not mean a more persistent loop. The most persistent class in an embedding need not
+be the one that defined the reference cycle, so this comparison does not test whether that
+particular cycle is preserved.
+
+## Autoencoder baselines
+
+We ranked TopoAE and the AE of the same seed together with the 16 methods (Table S17, Figure S21).
+On the scale-invariant metrics (six for the path, seven for the cycle), the mean position of
+TopoAE over densities, given as the range across seeds, was `r rng(tt("TOPOAE","LinPosInv"))` of
+18 on the path and `r rng(tt("TOPOAE","CycPosInv"))` on the cycle. It was better than that of the
+AE in `r tae_better_inv` of 6 seed-by-structure comparisons. TopoAE also achieved higher
+`SpatDistSpear` under the settings tested in `r tae_better_sds` of 6 comparisons (path
+`r rng(tt("TOPOAE","LinSDS"), 3)` vs `r rng(tt("AE","LinSDS"), 3)`; cycle
+`r rng(tt("TOPOAE","CycSDS"), 3)` vs `r rng(tt("AE","CycSDS"), 3)`). On the aligned twelve-metric
+composite, TopoAE was in positions `r rng(tt("TOPOAE","LinPos"))` (path) and
+`r rng(tt("TOPOAE","CycPos"))` (cycle). The AE was slightly better on the path
+(`r rng(tt("AE","LinPos"))`; better in `r sum(tt("AE","LinPos") < tt("TOPOAE","LinPos"))` of 3
+seeds) and worse on the cycle (`r rng(tt("AE","CycPos"))`). TopoAE was previously mid-table on the
+full composite; that result depended on its small coordinate scale. The models were trained with
+different learning rates and batch sizes, so these differences cannot be attributed to the
+topological loss.
+
+# Discussion
+
+Reference density affects how DR methods are ranked. In our previous analysis, rankings looked
+stable. After embedding scales were aligned, they were only moderately stable. A few methods
+stayed near the top or bottom, but many of the others moved substantially. On the path, much of
+the apparent stability came from scale. A method-specific scale factor can dominate the
+scale-dependent scores at every density, so these rankings can agree even when the rankings based
+on scale-invariant properties do not. On the cycle the same pattern was present but weaker. A
+benchmark can therefore look more stable than it is.
+
+Density was not a minor choice. It changed the rankings about as much as the construction of the
+reference did, and more than random seeds did, although only 5 of the 16 methods were re-run with
+new seeds. Both the number of
+cells and the width of the band contributed, and so did the particular cells selected. Our
+results do not support a universal operating threshold, and the same percentage means different
+things on the two structures. For the path, agreement between random selections of cells
+increased with the number of cells, which argues against very sparse references such as
+`r n_lin_lo` cells, but no density removed the sensitivity. For the cycle, a 5–10% per-segment band already contains 27–43% of
+all cells. We suggest that path-level evaluations (i) state how embedding scales are handled, and
+check the result with another reasonable choice; (ii) report scale-invariant and scale-dependent
+metrics separately; (iii) report rankings at several densities, varying the number of cells and
+the band width separately where possible; (iv) repeat stochastic methods and the construction of
+the reference; and (v) include PCA and random-projection controls.
+
+The rankings should not be used to recommend a DR method. They depended on the structure and
+the scoring, and the composite mainly reflects geometry. The PC1-defined path follows the
+direction of largest variance and may favour methods that keep it, although PCA itself was not
+first on the path. Good positions on the cycle are conditional on one of many possible
+representatives. Random projections often ranked in the middle, and sometimes higher. The
+synthetic data did not reproduce the lead of UMAP on the real path. Readers who need a particular
+property should look at the metrics for that property, not at the composite.
+
+*What the metrics measure.* First, **stability is not validity**. The distortions in Section 3.6
+are a limited check. They show that the metrics respond to different changes and that none is
+sufficient alone, but they do not validate the metrics. Second, **scale** cannot be corrected in a
+neutral way. Both alignment methods stretch even PCA coordinates, and they gave somewhat
+different rankings, although the conclusion about stability was the same. Third, `CrossingNorm`
+does not measure topology. It can be zero when a loop has been destroyed, and large when only the
+order of the cells has changed. Claims about homology need persistent homology of the data in
+both spaces, ideally with classes matched between them, which we did not do. TopoAE also targets
+only 0-dimensional persistence. A horseshoe-shaped embedding can likewise keep ordering while
+scoring poorly on curvature-based geometry [Shah et al., 2024]. Fourth, this study **does not
+select a final set of metrics**. Some metrics are redundant, and some depend on the number of
+points. In the companion study, we plan to choose metrics by how specifically they respond to
+known distortions, whether they are invariant to scale and sampling, and how redundant they are.
+
+**Limitations.** (1) *Scope of data.* Both datasets are low-dimensional single-cell protein
+measurements. We make no claim about scRNA-seq, scATAC-seq or full multimodal data, which have
+thousands of sparse, heteroscedastic features and show distance concentration. Persistence
+diagrams also behave differently in high-dimension/low-sample-size settings [Hiraoka et al.,
+2026]. (2) *References are constructed, not ground truth.* A PC1-defined path exists for any
+point cloud. The PH-derived cycle is one of many representatives. We tested alternatives returned
+by the same algorithm, but not optimal or volume-optimal cycles [Escolar and Hiraoka, 2016;
+Obayashi, 2018]. The cycle tracks proliferation (Ki-67, PCNA) but not the ordered cell-cycle
+phases. These proteins were also used to build it, so the check is descriptive. IdU, measured in
+the source study [Behbehani et al., 2015] but not used to build the cycle, could provide a
+held-out test of S phase. (3) *Two special cases.* The constructions do not cover branching,
+multiple cycles or hybrid topologies. (4) *Methods and settings.* Default parameters are not
+equally suitable for all methods, and we did not vary them or the preprocessing. Only five
+stochastic methods were repeated. The seed check that identified them used the cyclic data only,
+and we did not repeat the other methods on the path data.
+DVE was numerically unstable on the cyclic data. We did not train TopoAE and the AE with matched
+settings. Methods that optimise 1-dimensional persistence [Carrière et al., 2021] or work on
+graphs [Hiraoka et al., 2024] were not included. (5) *Replication and simulations.* Each
+structure comes from one dataset, and the subsamples overlap, so our ranges are not confidence
+intervals for new datasets. The synthetic data cover only flat shapes with one level of isotropic
+noise. Broader simulations, with controlled noise, curvature and topology, are part of the
+companion study.
+
+# Data and Code Availability
+
+The CAVA CITE-seq data are described by Saigusa et al. [2022]. The analysis code, the stored
+embeddings, the parameter settings and the random seeds needed to reproduce all figures and
+tables are available at `https://github.com/pbombina/path-preservation`. The metrics use the `Preservation` R package (version
+`r as.character(packageVersion("Preservation"))`) with the corrections described in Section 2.6,
+which are implemented in `revision2/lib.R`. The scripts in `revision2/` produce the additional
+analyses in this version. The autoencoder
+embeddings are produced by `topoae/topoae_official.py`, which runs the authors' published
+TopoAE code (`https://github.com/BorgwardtLab/topological-autoencoders`, commit 203e94a;
+PyTorch 2.14.1, CPU) on inputs written by `topoae/export_inputs.R`. Package versions used
+to knit this document are listed in the repository (`revision2/out/sessionInfo.txt`).
+<!-- TODO before resubmission: make the GitHub repository public (it returned 404 to Reviewer 1),
+and add sessionInfo()/renv.lock. -->
+
+# References
+
+Aflalo Y, Kimmel R. Spectral multidimensional scaling. *Proc Natl Acad Sci USA*. 2013;110(45):18052–18057.
+
+Agrafiotis DK. Stochastic proximity embedding. *J Comput Chem*. 2003;24(10):1215–1221.
+
+Behbehani GK, Bendall SC, Clutter MR, Fantl WJ, Nolan GP. Single-cell mass cytometry adapted to measurements of the cell cycle. *Cytometry A*. 2012;81(7):552–566.
+
+Behbehani GK, Samusik N, Bjornson ZB, Fantl WJ, Medeiros BC, Nolan GP. Mass cytometric functional profiling of acute myeloid leukemia defines cell-cycle and immunophenotypic properties that correlate with known responses to therapy. *Cancer Discov*. 2015;5(9):988–1003. doi:10.1158/2159-8290.CD-15-0298
+
+Belkin M, Niyogi P. Laplacian eigenmaps for dimensionality reduction and data representation. *Neural Comput*. 2003;15(6):1373–1396.
+
+Carrière M, Chazal F, Glisse M, Ike Y, Kannan H, Umeda Y. Optimizing persistent homology based functions. *Proc ICML, PMLR*. 2021;139:1294–1303.
+
+Chari T, Pachter L. The specious art of single-cell genomics. *PLoS Comput Biol*. 2023;19(8):e1011288.
+
+Chen C, Fu Z, Yang J, et al. scFocus: Detecting branching probabilities in single-cell data with SAC. *Comput Struct Biotechnol J*. 2025;27:2243–2263. doi:10.1016/j.csbj.2025.04.036
+
+Coifman RR, Lafon S. Diffusion maps. *Appl Comput Harmon Anal*. 2006;21(1):5–30.
+
+de Silva V, Tenenbaum JB. Global versus local methods in nonlinear dimensionality reduction. *Adv Neural Inf Process Syst*. 2003;15:721–728.
+
+Edelsbrunner H, Letscher D, Zomorodian A. Topological persistence and simplification. *Discrete Comput Geom*. 2002;28(4):511–533.
+
+Escolar EG, Hiraoka Y. Optimal cycles for persistent homology via linear programming. In: *Optimization in the Real World*. Springer Japan; 2016:79–96.
+
+Fasy BT, Kim J, Lecci F, Maria C. Introduction to the R package TDA. *arXiv:1411.1830*. 2014.
+
+Hao Y, Hao S, Andersen-Nissen E, et al. Integrated analysis of multimodal single-cell data. *Cell*. 2021;184(13):3573–3587.
+
+He X, Niyogi P. Locality preserving projections. *Adv Neural Inf Process Syst*. 2003;16.
+
+Heiser CN, Lau KS. A quantitative framework for evaluating single-cell data structure preservation by dimensionality reduction techniques. *Cell Rep*. 2020;31(5):107576.
+
+Hiraoka Y, Imoto Y, Kanazawa S, Liu E. Curse of dimensionality on persistence diagrams. *Found Data Sci*. 2026;8:236–286.
+
+Hiraoka Y, Imoto Y, Lacombe T, Meehan K, Yachimura T. Topological Node2vec: enhanced graph embedding via persistent homology. *J Mach Learn Res*. 2024;25(134):1–26.
+
+Huang H, Wang Y, Rudin C, Browne EP. Towards a comprehensive evaluation of dimension reduction methods for transcriptomic data visualization. *Commun Biol*. 2022;5:719.
+
+Kobak D, Berens P. The art of using t-SNE for single-cell transcriptomics. *Nat Commun*. 2019;10:5416.
+
+Lee JA, Verleysen M. Quality assessment of dimensionality reduction: rank-based criteria. *Neurocomputing*. 2009;72(7–9):1431–1443.
+
+Lu Y, Cohen I, Zhou XS, Tian Q. Feature selection using principal feature analysis. *Proc 15th ACM Int Conf Multimedia*. 2007:301–304.
+
+Ma R, Huang J, Jiang T, Ma W. A mini-review of single-cell Hi-C embedding methods. *Comput Struct Biotechnol J*. 2024;23:4027–4035. doi:10.1016/j.csbj.2024.11.002
+
+McInnes L, Healy J, Melville J. UMAP: Uniform manifold approximation and projection for dimension reduction. *arXiv:1802.03426*. 2018.
+
+Moon KR, van Dijk D, Wang Z, et al. Visualizing structure and transitions in high-dimensional biological data. *Nat Biotechnol*. 2019;37(12):1482–1492.
+
+Moor M, Horn M, Rieck B, Borgwardt K. Topological autoencoders. *Proc ICML, PMLR*. 2020;119:7045–7054.
+
+Obayashi I. Volume-optimal cycle: tightest representative cycle of a generator in persistent homology. *SIAM J Appl Algebra Geom*. 2018;2(4):508–534.
+
+Qiu P, Simonds EF, Bendall SC, et al. Extracting a cellular hierarchy from high-dimensional cytometry data with SPADE. *Nat Biotechnol*. 2011;29(10):886–891.
+
+Rieck B, Leitte H. Persistent homology for the evaluation of dimensionality reduction schemes. *Comput Graph Forum*. 2015;34(3):431–440.
+
+Rizvi AH, Camara PG, Kandror EK, et al. Single-cell topological RNA-seq analysis reveals insights into cellular differentiation and development. *Nat Biotechnol*. 2017;35:551–560.
+
+Saelens W, Cannoodt R, Todorov H, Saeys Y. A comparison of single-cell trajectory inference methods. *Nat Biotechnol*. 2019;37:547–554.
+
+Saigusa R, Vallejo J, Gulati R, et al. Sex differences in coronary artery disease and diabetes revealed by scRNA-Seq and CITE-Seq of human CD4+ T cells. *Int J Mol Sci*. 2022;23(17):9875.
+
+Shah N, Meng Q, Zou Z, Zhang X. Systematic analysis on the horse-shoe-like effect in PCA plots of scRNA-seq data. *Bioinform Adv*. 2024;4(1):vbae109.
+
+Sun S, Zhu J, Ma Y, Zhou X. Accuracy, robustness and scalability of dimensionality reduction methods for single-cell RNA-seq analysis. *Genome Biol*. 2019;20:269.
+
+Tejada E, Minghim R, Nonato LG. On improved projection techniques to support visual exploration of multidimensional data sets. *Inf Vis*. 2003;2(4):218–231.
+
+Tenenbaum JB, de Silva V, Langford JC. A global geometric framework for nonlinear dimensionality reduction. *Science*. 2000;290(5500):2319–2323.
+
+Torgerson WS. Multidimensional scaling: I. Theory and method. *Psychometrika*. 1952;17(4):401–419.
+
+van der Maaten L, Hinton G. Visualizing data using t-SNE. *J Mach Learn Res*. 2008;9:2579–2605.
+
+Venna J, Kaski S. Local multidimensional scaling. *Neural Netw*. 2006;19(6–7):889–899.
+
+Verlaan T, Bouland GA, Mahfouz A, Reinders MJT. scAGG: Sample-level embedding and classification of Alzheimer's disease from single-nucleus data. *Comput Struct Biotechnol J*. 2025;27:3753–3761. doi:10.1016/j.csbj.2025.08.009
+
+Wang H, Chen S, Hu Z, Zheng W. Locality-preserved maximum information projection. *IEEE Trans Neural Netw*. 2008;19(4):571–585.
+
+Wang Q, Li J. Combining local and global information for nonlinear dimensionality reduction. *Neurocomputing*. 2009;72(10–12):2235–2241.
+
+Wang Y, Wu Y. Complete neighborhood preserving embedding for face recognition. *Pattern Recognit*. 2010;43(3):1008–1015.
+
+Wei H-L, Billings SA. Feature subset selection and ranking for data dimensionality reduction. *IEEE Trans Pattern Anal Mach Intell*. 2007;29(1):162–166.
+
+You K, Shung D. Rdimtools: an R package for dimension reduction and intrinsic dimension estimation. *Software Impacts*. 2022;14:100414.
+
+Zomorodian A, Carlsson G. Computing persistent homology. *Discrete Comput Geom*. 2005;33(2):249–274.
+
+<!-- VERIFY page/volume details for: Fasy 2014, You & Shung 2022, Huang 2022, Venna & Kaski 2006. -->
+
+\clearpage
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+
+```{r supp-numbering, include=FALSE}
+if (!knitr::is_latex_output()) { cap_n$f <- 0; cap_n$t <- 0; cap_n$pre <- "S" }
+```
+
+# Supplementary Material {-}
+
+## PC1-defined reference path: supplementary figures and tables {-}
+
+```{r figS1-cluster, fig.width=12, fig.height=6, out.width="100%", fig.cap="Context of the linear test structure. (A) UMAP of all CAVA CD4$^+$ T cells coloured by Seurat cluster; numbers mark cluster centroids. (B) PCA of cluster 6 (3,096 cells, 51 proteins, re-centred), coloured by four Mercator sub-clusters."}
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
+plot(Sumap, pch = ".", col = pal[Sclusters], cex = 1.5, xlab = "UMAP 1", ylab = "UMAP 2")
+text(agg, labels = levels(Sclusters), font = 2, cex = 1.2)
+mtext("A", side = 3, line = 1, adj = -0.1, cex = 1.5, font = 2)
+plot(spca, split = as.factor(merc$clusters), col = pal, main = "")
+mtext("B", side = 3, line = 1, adj = -0.1, cex = 1.5, font = 2)
+```
+
+```{r figS3-projections, fig.width=12, fig.height=12, out.width="100%", fig.cap="Two-dimensional embeddings of cluster 6 by each DR method, coloured by Mercator sub-cluster (as in Figure S1B)."}
+colvec <- merc$palette[merc$clusters]
+opar <- par(mfrow = c(4, 4), mar = c(2, 1, 2, 1), bg = "white")
+for (tag in tags) {
+  plot(projects[[tag]]$Y, col = colvec, main = tag, pch = 16, cex = 0.5,
+       xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+}
+par(opar)
+```
+
+```{r tblS2-S3-linear-10}
+lin_dirs <- metric_direction
+tab2a <- tab10[, c("Method","LenDistort","CurvRatio","SegVarRatio","SpatSimRatio","EndpointDisp")]
+kable(fmt_best(tab2a, lin_dirs), format = kfmt, escape = FALSE, row.names = FALSE, booktabs = TRUE,
+      align = c("l", rep("r", 5)),
+      caption = sprintf("PC1-defined reference path, 10\\%% threshold (n = %d): log-ratio metrics after scale alignment (ideal 0; log(LD/HD)). Methods sorted by SpatDistSpear; best value per column in bold.", n_lin_hi)) %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+
+tab2b <- tab10[, c("Method","CurvSpear","SegLenSpear","SpatDistSpear",
+                   "Smoothness","Coil","Contact","CrossingNorm")]
+kable(fmt_best(tab2b, lin_dirs), format = kfmt, escape = FALSE, row.names = FALSE, booktabs = TRUE,
+      align = c("l", rep("r", 7)),
+      caption = sprintf("PC1-defined reference path, 10\\%% threshold (n = %d): rank-based metrics (ideal 1) and structural metrics (ideal 0), after scale alignment. Best value per column in bold.", n_lin_hi)) %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
+```
+
+```{r lin-long, include=FALSE}
+present_metrics <- intersect(keep_metrics, names(sweep_df))
+long_df <- do.call(rbind, lapply(present_metrics, function(m) {
+  data.frame(Method = sweep_df$Method, pct = sweep_df$pct,
+             metric = m, value = sweep_df[[m]], stringsAsFactors = FALSE)
+}))
+long_df$metric <- factor(long_df$metric, levels = present_metrics)
+long_df <- long_df[is.finite(long_df$value), ]
+
+method_levels  <- lin_sum$Method
+method_palette <- setNames(rainbow(length(method_levels), alpha = 0.9), method_levels)
+```
+
+```{r figS4-lin-curves, fig.width=13, fig.height=12, out.width="100%", fig.cap="PC1-defined reference path: value of each metric (panel) against the quantile threshold, one line per DR method. Methods in the legend are ordered from best to worst mean composite rank."}
+long_df$Method <- factor(long_df$Method, levels = method_levels)
+ggplot(long_df, aes(pct * 100, value, color = Method)) +
+  geom_line(alpha = 0.85) + geom_point(size = 1) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_x_continuous(breaks = pct_grid * 100) +
+  scale_color_manual(values = method_palette) +
+  labs(x = "Quantile threshold (% of cells nearest PC1)", y = "Metric value", color = "DR method") +
+  theme_bw(base_size = 10)
+```
+
+```{r tblS4-lin-shift}
+dlo <- long_df[long_df$pct == min(pct_grid), c("Method","metric","value")]
+dhi <- long_df[long_df$pct == max(pct_grid), c("Method","metric","value")]
+names(dlo)[3] <- "V1"; names(dhi)[3] <- "V10"
+cmp <- merge(dlo, dhi, by = c("Method","metric"))
+cmp$AbsDelta <- abs(cmp$V10 - cmp$V1)
+metric_shift <- aggregate(AbsDelta ~ metric, data = cmp,
+                          FUN = function(x) c(mean = mean(x), max = max(x)))
+ms_df <- data.frame(Metric = metric_shift$metric,
+                    MeanAbsDelta = metric_shift$AbsDelta[, "mean"],
+                    MaxAbsDelta  = metric_shift$AbsDelta[, "max"])
+ms_df <- ms_df[order(-ms_df$MeanAbsDelta), ]
+kable(ms_df, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PC1-defined reference path: mean and maximum absolute change of each metric between the 1\\% and 10\\% thresholds, across the 16 methods.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r tblS5-S7-lin-sd}
+sd_df <- aggregate(value ~ Method + metric, data = long_df, FUN = function(x) sd(x, na.rm = TRUE))
+names(sd_df)[3] <- "SD"
+sd_wide <- reshape(sd_df, idvar = "Method", timevar = "metric", direction = "wide")
+names(sd_wide) <- sub("^SD\\.", "", names(sd_wide))
+rescale01 <- function(x) { r <- range(x, na.rm = TRUE); if (diff(r) == 0) rep(0, length(x)) else (x - r[1]) / diff(r) }
+sd_df$SD_scaled <- ave(sd_df$SD, sd_df$metric, FUN = rescale01)
+method_sens <- aggregate(SD_scaled ~ Method, data = sd_df, FUN = function(x) mean(x, na.rm = TRUE))
+names(method_sens)[2] <- "OverallSensitivity"
+method_sens <- method_sens[order(method_sens$OverallSensitivity), ]
+
+sd_5a <- sd_wide[intersect(c("Method","LenDistort","CurvRatio","SegVarRatio","SpatSimRatio","EndpointDisp"), names(sd_wide))]
+sd_5a <- sd_5a[order(match(sd_5a$Method, method_sens$Method)), ]
+kable(sd_5a, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PC1-defined reference path: per-method SD across the ten thresholds, log-ratio metrics. Methods sorted from most to least stable (Table S6).") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+
+sd_5b <- sd_wide[intersect(c("Method","CurvSpear","SegLenSpear","SpatDistSpear","Smoothness","Coil","Contact","CrossingNorm"), names(sd_wide))]
+sd_5b <- sd_5b[order(match(sd_5b$Method, method_sens$Method)), ]
+kable(sd_5b, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PC1-defined reference path: per-method SD across the ten thresholds, rank-based and structural metrics.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
+
+kable(data.frame(Rank = seq_len(nrow(method_sens)), Method = method_sens$Method,
+                 OverallSensitivity = round(method_sens$OverallSensitivity, 3)),
+      row.names = FALSE, booktabs = TRUE,
+      caption = "PC1-defined reference path: overall sensitivity of each method to the threshold (mean of per-metric SDs, each rescaled to [0, 1] across methods); rank 1 = most stable.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r figS5-lin-sens-bar, fig.width=8, fig.height=6, fig.cap="PC1-defined reference path: overall sensitivity of each method to the threshold (Table S6). Lower values are more stable. Colours match Figure S3."}
+method_sens$Method <- factor(method_sens$Method, levels = method_sens$Method)
+ggplot(method_sens, aes(Method, OverallSensitivity, fill = Method)) +
+  geom_col() + coord_flip() +
+  scale_fill_manual(values = method_palette, guide = "none") +
+  labs(x = NULL, y = "Overall sensitivity (mean rescaled SD)") +
+  theme_bw(base_size = 11)
+```
+
+```{r rank-long-lin, include=FALSE}
+individual_rank_cols <- grep("^Rank_(?!Composite)", names(rank_df), value = TRUE, perl = TRUE)
+long_metrics <- reshape(rank_df[, c("Method", "pct_label", individual_rank_cols)],
+                        idvar = c("Method", "pct_label"), varying = individual_rank_cols,
+                        v.names = "Rank", timevar = "Metric",
+                        times = sub("Rank_", "", individual_rank_cols), direction = "long")
+method_order_df <- aggregate(Rank ~ Method, data = long_metrics, FUN = mean, na.rm = TRUE)
+method_order_df <- method_order_df[order(method_order_df$Rank), ]
+long_metrics$Method <- factor(long_metrics$Method, levels = rev(method_order_df$Method))
+
+draw_beans <- function(lm, palette, main) {
+  ms <- levels(lm$Method); nm <- length(ms); mx <- max(lm$Rank, na.rm = TRUE)
+  op <- par(mar = c(5, 10, 4, 2) + 0.1)
+  plot(NULL, xlim = c(1, mx), ylim = c(0.5, nm + 0.5), yaxt = "n",
+       xlab = sprintf("Dense rank on a single metric (1 = best, %d = worst)", mx), ylab = "", main = main)
+  abline(v = 1:mx, col = "grey95", lty = "dotted")
+  axis(2, at = 1:nm, labels = ms, las = 1)
+  for (i in 1:nm) {
+    d <- lm[lm$Method == ms[i], ]
+    if (nrow(d) == 0) next
+    beanplot(d$Rank, horizontal = TRUE, at = i, add = TRUE,
+             col = list(palette[ms[i]], NA, NA, NA), border = palette[ms[i]],
+             what = c(0, 1, 0, 0), yaxt = "n", xaxt = "n")
+    segments(mean(d$Rank, na.rm = TRUE), i - 0.15, mean(d$Rank, na.rm = TRUE), i + 0.15,
+             col = "black", lwd = 2.5)
+  }
+  par(op)
+}
+```
+
+```{r figS6-lin-bean, fig.width=9, fig.height=7, fig.cap="PC1-defined reference path: distribution of per-metric dense ranks for each method, pooled over the 12 metrics and 10 thresholds. Black bar: mean (the composite rank averaged over thresholds). Methods sorted by mean rank, best at top."}
+draw_beans(long_metrics, method_palette, "")
+```
+
+## PH-derived reference cycle: supplementary figures and tables {-}
+
+```{r figS6-cyc-types, fig.width=12, fig.height=12.6, out.width="100%", fig.cap="Two-dimensional embeddings of the B-cell data by each DR method, coloured by B-cell type: early (proliferating) B cells (orange, SPADE node 108) and mature (quiescent) B cells (blue, SPADE node 7)."}
+type_col <- ifelse(cyc_cell_type == "Early", "#E69F00", "#0072B2")
+opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(2.5, 0, 0, 0), bg = "white")
+for (m in cyc_methods_list) {
+  plot(cyc_emb[[m]], col = type_col, pch = 16, cex = 0.5, main = m,
+       xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+}
+par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
+plot(0, 0, type = "n", bty = "n", xaxt = "n", yaxt = "n")
+legend("bottom", horiz = TRUE, bty = "n", xpd = TRUE, cex = 1.05, pch = 16, pt.cex = 1.6,
+       col = c("#E69F00", "#0072B2"),
+       legend = sprintf("%s B cells (n = %d)", c("early", "mature"),
+                        c(sum(cyc_cell_type == "Early"), sum(cyc_cell_type == "Mature"))))
+par(opar)
+```
+
+```{r tblS8-cyc-levels}
+kable(unique(cyc_sweep_df[, c("Level", "n_points")]), row.names = FALSE, booktabs = TRUE,
+      col.names = c("Density level", "Ordered path points"),
+      caption = "PH-derived reference cycle: density level and the resulting number of ordered path points.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r tblS9-S10-cyc-baseline}
+cyc_t2a <- cyc_tabD[, c("Method","LenDistort","CurvRatio","SegVarRatio","SpatSimRatio")]
+kable(fmt_best(cyc_t2a, cyc_metric_direction), format = kfmt, escape = FALSE, row.names = FALSE, booktabs = TRUE,
+      align = c("l", rep("r", 4)),
+      caption = "PH-derived reference cycle, 15-node baseline: log-ratio metrics after scale alignment (ideal 0; closed-loop variants; log(LD/HD)). Methods sorted by SpatDistSpear; best value per column in bold.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+
+cyc_t2b <- cyc_tabD[, c("Method","CurvSpear","SegLenSpear","SpatDistSpear","RadSpreadPres",
+                        "Smoothness","Coil","Contact","CrossingNorm")]
+kable(fmt_best(cyc_t2b, cyc_metric_direction), format = kfmt, escape = FALSE, row.names = FALSE, booktabs = TRUE,
+      align = c("l", rep("r", 8)),
+      caption = "PH-derived reference cycle, 15-node baseline: rank-based metrics including RadSpreadPres (ideal 1) and structural metrics (ideal 0; circular Contact, closing edge included in CrossingNorm), after scale alignment. Best value per column in bold.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
+```
+
+```{r cyc-long, include=FALSE}
+cyc_metric_cols <- names(cyc_metric_direction)
+cyc_long_df <- do.call(rbind, lapply(cyc_metric_cols, function(mm) {
+  data.frame(Method = cyc_sweep_df$Method, Level = cyc_sweep_df$Level,
+             n_points = cyc_sweep_df$n_points, metric = mm,
+             value = cyc_sweep_df[[mm]], stringsAsFactors = FALSE)
+}))
+cyc_long_df$metric <- factor(cyc_long_df$metric, levels = cyc_metric_cols)
+cyc_long_df <- cyc_long_df[is.finite(cyc_long_df$value), ]
+cyc_method_levels  <- cyc_sum$Method
+cyc_method_palette <- setNames(rainbow(length(cyc_method_levels), alpha = 0.9), cyc_method_levels)
+```
+
+```{r figS7-cyc-curves, fig.width=14, fig.height=11, out.width="100%", fig.cap="PH-derived reference cycle: value of each metric (panel) against the number of ordered path points (15-node baseline, then 1–10\\% per-segment bands; see Table S7), one line per DR method. Methods in the legend are ordered from best to worst mean composite rank on the cycle."}
+cyc_long_df$Method <- factor(cyc_long_df$Method, levels = cyc_method_levels)
+ggplot(cyc_long_df, aes(n_points, value, color = Method)) +
+  geom_line(alpha = 0.85) + geom_point(size = 1) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_color_manual(values = cyc_method_palette) +
+  labs(x = "Number of ordered path points", y = "Metric value", color = "DR method") +
+  theme_bw(base_size = 9)
+```
+
+```{r tblS11-S12-cyc-shift}
+cyc_dbase <- cyc_long_df[cyc_long_df$Level == "15 nodes", c("Method", "metric", "value")]
+cyc_dwide <- cyc_long_df[cyc_long_df$Level == "10%",      c("Method", "metric", "value")]
+names(cyc_dbase)[3] <- "V_base"; names(cyc_dwide)[3] <- "V_wide"
+cyc_cmp <- merge(cyc_dbase, cyc_dwide, by = c("Method", "metric"))
+cyc_cmp$Delta    <- cyc_cmp$V_wide - cyc_cmp$V_base
+cyc_cmp$AbsDelta <- abs(cyc_cmp$Delta)
+cyc_cmp <- cyc_cmp[order(-cyc_cmp$AbsDelta), ]
+write.csv(cyc_cmp[, c("Method", "metric", "V_base", "V_wide", "Delta")],
+          "revision2/out/v07_cytof_loop_base_vs_widest_comparison.csv", row.names = FALSE)
+kable(head(cyc_cmp[, c("Method", "metric", "V_base", "V_wide", "Delta")], 20),
+      digits = 3, row.names = FALSE, booktabs = TRUE,
+      col.names = c("Method", "Metric", "15 nodes", "10%", "Change"),
+      caption = "PH-derived reference cycle: the 20 largest absolute changes between the 15-node baseline and the 10\\% band.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+
+cyc_ms <- aggregate(AbsDelta ~ metric, data = cyc_cmp, FUN = function(x) c(mean = mean(x), max = max(x)))
+cyc_ms_df <- data.frame(Metric = cyc_ms$metric, MeanAbsDelta = cyc_ms$AbsDelta[, "mean"],
+                        MaxAbsDelta = cyc_ms$AbsDelta[, "max"])
+cyc_ms_df <- cyc_ms_df[order(-cyc_ms_df$MeanAbsDelta), ]
+kable(cyc_ms_df, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PH-derived reference cycle: mean and maximum absolute change of each metric between the 15-node baseline and the 10\\% band, across the 16 methods.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r tblS13-S15-cyc-sd}
+cyc_sd_df <- aggregate(value ~ Method + metric, data = cyc_long_df, FUN = function(x) sd(x, na.rm = TRUE))
+names(cyc_sd_df)[3] <- "SD"
+cyc_sd_df$SD_scaled <- ave(cyc_sd_df$SD, cyc_sd_df$metric, FUN = rescale01)
+cyc_method_sens <- aggregate(SD_scaled ~ Method, data = cyc_sd_df, FUN = function(x) mean(x, na.rm = TRUE))
+names(cyc_method_sens)[2] <- "OverallSensitivity"
+cyc_method_sens <- cyc_method_sens[order(cyc_method_sens$OverallSensitivity), ]
+write.csv(cyc_method_sens, "revision2/out/v07_cytof_loop_method_sensitivity.csv", row.names = FALSE)
+
+cyc_sd_wide <- reshape(cyc_sd_df[, c("Method", "metric", "SD")],
+                       idvar = "Method", timevar = "metric", direction = "wide")
+names(cyc_sd_wide) <- sub("^SD\\.", "", names(cyc_sd_wide))
+
+cyc_sdA <- cyc_sd_wide[intersect(c("Method","LenDistort","CurvRatio","SegVarRatio","SpatSimRatio"), names(cyc_sd_wide))]
+cyc_sdA <- cyc_sdA[order(match(cyc_sdA$Method, cyc_method_sens$Method)), ]
+kable(cyc_sdA, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PH-derived reference cycle: per-method SD across the eleven density levels, log-ratio metrics. Methods sorted from most to least stable (Table S14).") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+
+cyc_sdB <- cyc_sd_wide[intersect(c("Method","CurvSpear","SegLenSpear","SpatDistSpear","RadSpreadPres","Smoothness","Coil","Contact","CrossingNorm"), names(cyc_sd_wide))]
+cyc_sdB <- cyc_sdB[order(match(cyc_sdB$Method, cyc_method_sens$Method)), ]
+kable(cyc_sdB, digits = 3, row.names = FALSE, booktabs = TRUE,
+      caption = "PH-derived reference cycle: per-method SD across the eleven density levels, rank-based and structural metrics.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
+
+kable(data.frame(Rank = seq_len(nrow(cyc_method_sens)), Method = cyc_method_sens$Method,
+                 OverallSensitivity = round(cyc_method_sens$OverallSensitivity, 3)),
+      row.names = FALSE, booktabs = TRUE,
+      caption = "PH-derived reference cycle: overall sensitivity of each method to density (mean of per-metric SDs, each rescaled to [0, 1] across methods); rank 1 = most stable.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r figS8-cyc-bean, fig.width=9, fig.height=7, fig.cap="PH-derived reference cycle: distribution of per-metric dense ranks for each method, pooled over the 12 cyclic metrics and 11 density levels. Black bar: mean. Methods sorted by mean rank, best at top. Colours match Figure S7."}
+cyc_individual_rank_cols <- grep("^Rank_(?!Composite)", names(cyc_rank_df), value = TRUE, perl = TRUE)
+cyc_long_metrics <- reshape(cyc_rank_df[, c("Method", "Level", cyc_individual_rank_cols)],
+                            idvar = c("Method", "Level"), varying = cyc_individual_rank_cols,
+                            v.names = "Rank", timevar = "Metric",
+                            times = sub("Rank_", "", cyc_individual_rank_cols), direction = "long")
+cro <- aggregate(Rank ~ Method, data = cyc_long_metrics, FUN = mean, na.rm = TRUE)
+cyc_long_metrics$Method <- factor(cyc_long_metrics$Method, levels = rev(cro$Method[order(cro$Rank)]))
+draw_beans(cyc_long_metrics, cyc_method_palette, "")
+```
+
+```{r figS9-cyc-grids, fig.width=12, fig.height=12.6, out.width="100%", fig.cap=sprintf("PH-derived reference cycle projected into each embedding at density level %s. Grey: all cells. Points: path cells coloured by arc position around the cycle on a cyclic hue scale (red at the start, returning to red after one full turn); dark grey line: the closed path in cycle order.", names(cyc_levels_q))}
+for (lev in names(cyc_levels_q)) {
+  ord <- cyc_build_ordered_path(cyc_levels_q[[lev]])
+  hue <- hsv((seq_along(ord) - 1) / length(ord), 0.85, 0.85)
+  opar <- par(mfrow = c(4, 4), mar = c(1, 1, 2, 1), oma = c(0, 0, 2, 0), bg = "white")
+  for (m in cyc_methods_list) {
+    Y <- cyc_emb[[m]]; W <- Y[ord, , drop = FALSE]
+    plot(Y, col = "grey60", pch = 16, cex = 0.4, main = m,
+         xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+    polygon(W, border = "grey20", lwd = 0.8)
+    points(W, pch = 16, cex = 0.8, col = hue)
+  }
+  mtext(sprintf("Density level %s (n = %d)", lev, length(ord)), outer = TRUE, cex = 1.1, font = 2)
+  par(opar)
+}
+```
+
+\clearpage
+
+## Biological check of the PH-derived reference cycle {-}
+
+**Supplementary Note.** *Methods.* Using the cells of the 10% band, we regressed each of the 18
+proteins on arc position $\theta \in [0, 1)$ around the cycle with a periodic two-harmonic model
+($\sin 2\pi\theta$, $\cos 2\pi\theta$, $\sin 4\pi\theta$, $\cos 4\pi\theta$). We recorded the
+variance explained ($R^2$) and the arc position of the fitted peak. Significance was assessed by
+permuting $\theta$ among cells (2,000 permutations), with Benjamini–Hochberg adjustment. The
+start point and direction of $\theta$ are arbitrary. Because the cycle is built from these same
+proteins, some association with arc position is expected by construction. We used Ki-67 as the
+proliferation marker. To test whether the cycle also follows cell-cycle phases, we checked
+whether the phase-specific markers (pRb, cyclin A, PCNA, pCDK1, cyclin B, pH3) and DNA content
+peak in G1/S → S → G2 → M order, and whether gated G0, G1/S, G2 and M cells occupy distinct,
+ordered sectors of the cycle.
+
+*Gating rules.* Phases were gated with rules adapted from Behbehani
+et al. (2012). Cells with Ki-67 < 2 were called G0, cells with pH3 > 2 were called M, and the
+remaining Ki-67$^+$ cells were called G2 if cyclin B > 0.5 and G1/S otherwise. IdU, which
+marks S-phase cells in this assay [Behbehani et al., 2012; 2015], was not among the 18 proteins
+used to build the cycle, so G1 and S could not be separated. We repeated the gating with cyclin B thresholds
+of 0.3, 0.5 and 0.75.
+
+*Results.* `r n_loop_early` of the 15 cycle nodes and
+`r round(100 * mk_early_frac)`% of the 10%-band cells are early (proliferating) B cells. Three
+proteins varied strongly with arc position: Ki-67 ($R^2$ = `r f2(mk_get("Ki-67","R2"))`), CD99
+(`r f2(mk_get("CD99","R2"))`) and PCNA (`r f2(mk_get("PCNA","R2"))`). The other proteins varied
+weakly (`r sum(mk_res$q < 0.05 & mk_res$R2 <= 0.5)` of the remaining 15 with $q$ < 0.05, all with
+$R^2$ < `r f2(ceiling(10 * max(mk_res$R2[mk_res$R2 <= 0.5])) / 10, 1)`). Of the six
+phase-specific markers, `r nrow(mk_phase_sig)` (`r pc(mk_phase_sig$Protein)`) varied significantly, but their
+fitted peaks fell within `r round(100 * mk_peak_span)`% of the cycle, in the same sector as the
+Ki-67 and PCNA maximum, rather than spread around it in G1/S → S → G2 → M order. pH3
+($q$ = `r f2(mk_get("pH3","q"), 2)`) and DNA content ($R^2$ = `r f2(mk_get("DNA-2","R2"))`,
+$q$ = `r f2(mk_get("DNA-2","q"), 2)`) did not vary significantly. In the gated annotation
+(Table S16), G0 cells (n = `r gate_n["G0"]`) and cycling cells occupied opposite halves of the
+cycle (`r round(100 * (1 - gate_g0_opp))`% and `r round(100 * gate_cyc_opp)`% on their own side),
+and the mature B cells lay in the Ki-67-low half, but G1/S (n = `r gate_n["G1/S"]`) and G2 (n = `r gate_n["G2"]`) cells were intermixed:
+their mean arc positions differed by `r f2(gate_sens$d[1], 2)` and `r f2(gate_sens$d[2], 2)` of
+the cycle at cyclin B thresholds of 0.3 and 0.5, and by `r f2(gate_sens$d[3], 2)` at 0.75, where
+only `r gate_sens$nG2[3]` cells were gated G2. No M-phase cells fell in the 10% band.
+
+```{r figS20-markers, fig.width=13, fig.height=6.2, out.width="100%", fig.cap="Protein expression against arc position around the PH-derived reference cycle (10\\% band cells). Orange: early (proliferating) B cells; blue: mature B cells. Black curve: periodic two-harmonic fit. The top row shows the phase-specific markers in their expected order through the cell cycle (pRb, G1/S; cyclin A and PCNA, S; pCDK1 and cyclin B, G2; pH3, M). The bottom row shows DNA content, the proliferation marker Ki-67, p21 and the surface protein CD99. Arc position 0 = 1; its start and direction are arbitrary. Panel titles give $R^2$ and the BH-adjusted permutation $q$ (Table S15)."}
+show_mk <- c("pRb", "CycA", "PCNA", "pCDK1", "CycB", "pH3", "DNA-2", "Ki-67", "p21", "CD99")
+mk_col  <- ifelse(cyc_cell_type[mk_keep] == "Early", "#E69F00", "#0072B2")
+opar <- par(mfrow = c(2, 5), mar = c(4, 4, 2.6, 0.8), oma = c(2, 0, 0, 0))
+for (g in show_mk) {
+  y   <- cyc_data_hd[mk_keep, g]
+  fit <- harm(grid01) %*% .lm.fit(harm(mk_theta), y)$coefficients
+  plot(mk_theta, y, pch = 16, cex = 0.6, col = mk_col, xlim = c(0, 1),
+       xlab = "Arc position", ylab = "Expression",
+       main = sprintf("%s  (R2 = %.2f, q %s)", g, mk_get(g, "R2"),
+                      ifelse(mk_get(g, "q") < 0.001, "< 0.001", sprintf("= %.3f", mk_get(g, "q")))),
+       cex.main = 0.95)
+  lines(grid01, fit, lwd = 2.2)
+}
+par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
+plot(0, 0, type = "n", bty = "n", xaxt = "n", yaxt = "n")
+legend("bottom", horiz = TRUE, bty = "n", pch = c(16, 16, NA), lwd = c(NA, NA, 2.2),
+       col = c("#E69F00", "#0072B2", "black"),
+       legend = c("early B cells", "mature B cells", "periodic fit"))
+par(opar)
+```
+
+```{r tblS16-markers}
+mk_tab <- data.frame(Protein = mk_res$Protein, R2 = f2(mk_res$R2, 3),
+                     p = sapply(mk_res$p, pfmt), q = sapply(mk_res$q, pfmt),
+                     Peak = f2(mk_res$Peak), Amplitude = f2(mk_res$Amplitude))
+kable(mk_tab, row.names = FALSE, booktabs = TRUE, align = c("l", rep("r", 5)),
+      col.names = c("Protein", "$R^2$", "p", "q (BH)", "Peak position", "Amplitude"),
+      escape = FALSE, format = kfmt,
+      caption = "Variation of each of the 18 proteins with arc position around the PH-derived reference cycle (10\\% band cells), from a periodic two-harmonic regression. p: permutation p-value (2,000 permutations of arc position); q: Benjamini–Hochberg adjusted. Peak position: arc position of the fitted maximum (start and direction arbitrary). Amplitude: range of the fitted curve. Sorted by $R^2$.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 9)
+```
+
+```{r tblS17-gating}
+gt <- as.data.frame.matrix(gate_tab)
+gt <- cbind(Phase = rownames(gt), gt, Total = rowSums(gt), `Mean position` =
+            ifelse(rowSums(gt) > 0, f2(gate_mean[rownames(gt)], 2), "--"))
+kable(gt, row.names = FALSE, booktabs = TRUE, format = kfmt, escape = TRUE,
+      align = c("l", rep("r", ncol(gt) - 1)),
+      caption = sprintf("Gated cell-cycle phase of the 10\\%% band cells by sector of arc position around the PH-derived reference cycle. Gates (after Behbehani et al., 2012; IdU not used, so G1 and S are pooled): G0, Ki-67 < 2; M, pH3 > 2; G2, Ki-67$^+$ and cyclin B > 0.5; G1/S, other Ki-67$^+$ cells. Mean position: circular mean arc position. At cyclin B thresholds of 0.3, 0.5 and 0.75, the mean positions of G1/S and G2 cells differed by %s of the cycle.", paste(f2(gate_sens$d, 2), collapse = ", "))) %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
+```
+
+## Autoencoder baselines {-}
+
+```{r tblS16-topoae}
+tae_print <- data.frame(
+  Seed = tae_tab$Seed, Method = ifelse(tae_tab$Method == "TOPOAE", "TopoAE", "AE"),
+  LinPos = f2(tae_tab$LinPos, 1), LinPosInv = f2(tae_tab$LinPosInv, 1),
+  LinSDS = f2(tae_tab$LinSDS, 3), LinCross = f2(tae_tab$LinCross, 3),
+  CycPos = f2(tae_tab$CycPos, 1), CycPosInv = f2(tae_tab$CycPosInv, 1),
+  CycSDS = f2(tae_tab$CycSDS, 3), CycCross = f2(tae_tab$CycCross, 3))
+kable(tae_print, row.names = FALSE, booktabs = TRUE, format = kfmt, escape = FALSE,
+      col.names = c("Seed", "Method", "Position", "Position (inv.)", "SpatDistSpear",
+                    "CrossingNorm", "Position", "Position (inv.)", "SpatDistSpear", "CrossingNorm"),
+      caption = "Topological autoencoder (TopoAE) and separately configured plain autoencoder (AE), three seeds each, scale-aligned, ranked among 18 methods (the 16 main methods plus TopoAE and AE of the same seed). Position: mean over densities of the method's place by composite rank (1 = best of 18). Position (inv.): the same using only the scale-invariant metrics (six for the path, seven for the cycle). SpatDistSpear and CrossingNorm are at the 10\\% threshold (linear) and the 15-node baseline (cyclic).") %>%
+  add_header_above(c(" " = 2, "PC1-defined reference path" = 4, "PH-derived reference cycle" = 4)) %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 9)
+```
+
+```{r figS21-topoae, fig.width=12, fig.height=6.4, out.width="100%", fig.cap="Topological autoencoder (TopoAE) and separately configured plain autoencoder (AE), seed 1. Top: PC1-defined reference path (10\\% threshold), coloured from start (dark purple) to end (yellow) as in Figure 2. Bottom: PH-derived reference cycle (15-node baseline), coloured from start to end as in Figure 3."}
+opar <- par(mfrow = c(2, 2), mar = c(1, 1, 2.2, 1), bg = "white")
+n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
+for (mt in tae_meths) {
+  Y <- read_emb("linear", mt, 1); W <- Y[idex, ]
+  plot(Y, col = "grey60", pch = 16, cex = 0.3, xaxt = "n", yaxt = "n", xlab = "", ylab = "",
+       main = sprintf("%s, PC1-defined path", ifelse(mt == "TOPOAE", "TopoAE", "AE")))
+  segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = gcol, lwd = 1.6)
+}
+for (mt in tae_meths) {
+  Y <- read_emb("cyclic", mt, 1)
+  W <- Y[cyc_loop_idx, , drop = FALSE]; W2 <- W[c(2:nc, 1), , drop = FALSE]
+  plot(Y, col = "grey60", pch = 16, cex = 0.45, xaxt = "n", yaxt = "n", xlab = "", ylab = "",
+       main = sprintf("%s, PH-derived cycle", ifelse(mt == "TOPOAE", "TopoAE", "AE")))
+  segments(W[, 1], W[, 2], W2[, 1], W2[, 2], col = ccol, lwd = 2.2)
+  points(W, pch = 21, bg = ccol, col = "black", cex = 1.1)
+}
+par(opar)
+```
+
+## Additional analyses: scale, scoring, variability and controls {-}
+
+```{r tblS18-composites}
+x <- st; x$Structure <- ifelse(x$Structure == "L", "Path", "Cycle")
+x$Composite <- sub("^PRIMARY: aligned, 12 metrics$", "Primary: aligned, 12 metrics", x$Composite)
+kable(data.frame(x[, 1:2], f2(x$tau_mean), f2(x$tau_min), f2(x$rho_ends), round(100 * x$rev_mean), x$maxrange, f2(x$tau_vs_primary)),
+      row.names = FALSE, booktabs = TRUE, longtable = TRUE,
+      col.names = c("Structure", "Composite", "Mean tau", "Min. tau", "Rho, extremes", "Reversed (%)", "Max. range", "Tau vs primary"),
+      caption = "Stability across reference densities for every composite. Mean and minimum tau and reversed pairs: over all pairs of densities. Rho, extremes: Spearman correlation between the sparsest and densest reference. Tau vs primary: agreement of mean composites with the primary analysis (shared methods). The rows with a changed Contact, crossing denominator or Smoothness span replace only that metric in the primary composite (Section 2.6).") %>%
+  kable_styling(latex_options = c("repeat_header"), font_size = 7)
+```
+
+```{r tblS19-loo}
+x <- loo; x$Structure <- ifelse(x$Structure == "L", "Path", "Cycle")
+kable(data.frame(x$Structure, sub("ContactCirc", "Contact (circular)", x$Dropped), f2(x$tau_mean), round(100 * x$rev_mean), x$maxrange, f2(x$tau_vs_primary), x$maxshift_vs_primary),
+      row.names = FALSE, booktabs = TRUE, longtable = TRUE,
+      col.names = c("Structure", "Metric omitted", "Mean tau", "Reversed (%)", "Max. range", "Tau vs primary", "Max. shift vs primary"),
+      caption = "Leave-one-metric-out analysis of the scale-aligned composite. The last two columns compare mean composites with and without the metric.") %>%
+  kable_styling(latex_options = c("repeat_header"), font_size = 8)
+```
+
+```{r tblS20-positions}
+x <- ps; x$Structure <- ifelse(x$Structure == "L", "Path", "Cycle")
+kable(data.frame(x$Structure, x$Method, x$submitted, x$primary, paste0(x$minpos, "–", x$maxpos), f2(x$sdpos, 1), x$invariant, x$balanced),
+      row.names = FALSE, booktabs = TRUE, longtable = TRUE,
+      col.names = c("Structure", "Method", "Submitted", "Primary", "Range", "SD", "Scale-inv.", "Balanced"),
+      caption = "Position of each method by mean composite over densities, for the submitted scoring, the primary scale-aligned composite, the scale-invariant metrics and the property-balanced composite. Range and SD: positions of the primary composite across densities.") %>%
+  kable_styling(latex_options = c("repeat_header"), font_size = 8)
+```
+
+```{r tblS21-intervals}
+x <- iv[order(iv$Structure == "Cyclic", iv$median), ]; x$Structure <- ifelse(x$Structure == "Linear", "Path", "Cycle")
+kable(data.frame(x$Structure, x$Method, f2(x$median, 1), paste0(f2(x$lo, 1), "–", f2(x$hi, 1))), row.names = FALSE, booktabs = TRUE, longtable = TRUE,
+      col.names = c("Structure", "Method", "Median position", "2.5–97.5% range"),
+      caption = "Positions over random seeds (10 for the path, 20 for the cycle) and four densities. Only t-SNE, UMAP, SPE, SPMDS and NNP were re-run; positions of the other methods also change because positions are relative. These are empirical ranges, not confidence intervals for other datasets.") %>%
+  kable_styling(latex_options = c("repeat_header"), font_size = 8)
+```
+
+```{r tblS22-synthetic}
+syn <- readRDS("revision2/out/synthetic_composites.rds")
+sp <- function(type) { L <- syn[grep(type, names(syn))]; ms <- Reduce(intersect, lapply(L, rownames))
+  rowMeans(sapply(L, function(C) rank(rowMeans(C[ms, ]), ties.method = "min"))) }
+a <- sp("line"); b <- sp("circle"); a <- sort(a)
+kable(data.frame(sub("^RP$", "Random projection", names(a)), f2(a, 1), f2(b[names(a)], 1)), row.names = FALSE, booktabs = TRUE,
+      col.names = c("Method", "Line", "Circle"),
+      caption = "Synthetic line and circle with known order: mean position over five datasets among the 16 methods and one random projection per dataset, by mean scale-aligned composite over subsets of 5–100\\% of the cells.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 8)
+```
+
+```{r tblS23-h1}
+x <- h1t[order(h1t$Method != "Original (18-D)", -h1t$top), ]
+kable(data.frame(x$Method, f2(x$top), f2(x$ratio), x$n, ifelse(is.na(x$CrossingNorm10), "–", f2(x$CrossingNorm10, 3))), row.names = FALSE, booktabs = TRUE,
+      col.names = c("Embedding", "Largest persistence", "Ratio to second largest", "H1 classes", "CrossingNorm (10% band)"),
+      caption = "One-dimensional persistent homology (Vietoris–Rips) of all 456 cells in the original data and in each scale-aligned cyclic embedding. MDS and PCA are the same embedding. The largest class in an embedding need not correspond to the reference cycle.") %>%
+  kable_styling(latex_options = c("HOLD_position"), font_size = 8)
+```
+
+```{r tblS24-distortions}
+x <- pert
+kable(data.frame(x$Distortion, f2(x$SpatDistSpear), f2(x$RadSpreadPres), f2(x$SegLenSpear), f2(round(x$ContactCirc, 2) + 0), f2(x$Coil), x$Crossings, sprintf("%.4f", x$CrossingNorm), f2(x$H1top)),
+      row.names = FALSE, booktabs = TRUE,
+      col.names = c("Distortion", "SpatDistSpear", "RadSpreadPres", "SegLenSpear", "Contact", "Coil", "Crossings", "CrossingNorm", "Largest H1 persistence"),
+      caption = "Response of selected metrics to controlled distortions of a noisy circle (100 points, 10 dimensions). Each distorted 2-D layout was scale-aligned before scoring. Crossings in the opened loop come from the added noise. Contact is the circular version.") %>%
+  kable_styling(latex_options = c("HOLD_position", "scale_down"), font_size = 8)
+```
+
+```{r figS22-metric-cor, fig.width=12, fig.height=5.8, out.width="100%", fig.cap="Redundancy between metrics: Spearman correlation between the per-metric ranks of the 16 methods, averaged over densities (scale-aligned scores). Positive values mean that two metrics tend to favour the same methods."}
+mc2 <- readRDS("revision2/out/metric_cor.rds")
+cd <- do.call(rbind, lapply(names(mc2), function(k) { x <- mc2[[k]]
+  rownames(x) <- colnames(x) <- sub("ContactCirc", "Contact", colnames(x))
+  data.frame(Structure = ifelse(k == "L", "PC1-defined reference path", "PH-derived reference cycle"),
+             A = rep(rownames(x), ncol(x)), B = rep(colnames(x), each = nrow(x)), rho = as.vector(x)) }))
+cd$A <- factor(cd$A, unique(cd$A)); cd$B <- factor(cd$B, rev(levels(cd$A)))
+ggplot(cd, aes(A, B, fill = rho)) + geom_tile(colour = "white") +
+  geom_text(aes(label = sprintf("%.1f", rho)), size = 2.4) +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", limits = c(-1, 1), name = "Spearman\ncorrelation") +
+  facet_wrap(~ Structure, scales = "free") + labs(x = NULL, y = NULL) +
+  theme_minimal(base_size = 10) + theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank())
+```
+
+```{r figS23-closeups, fig.width=12, fig.height=8.2, out.width="100%", fig.cap="Enlarged views of selected embeddings. Top: PC1-defined reference path (10\\% threshold). Bottom: PH-derived reference cycle (15-node baseline). Colours as in Figures 2 and 3. Each panel is cropped to the path cells."}
+opar <- par(mfrow = c(2, 3), mar = c(1, 1, 2.2, 1), bg = "white")
+n <- length(idex); gcol <- hcl.colors(n - 1, "viridis")
+for (tag in c("MDS", "UMAP", "LPP")) {
+  Y <- projects[[tag]]$Y; W <- Y[idex, ]
+  plot(Y, col = "grey80", pch = 16, cex = 0.5, xlim = range(W[, 1]), ylim = range(W[, 2]),
+       main = paste0(tag, ", path"), xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+  segments(W[-n, 1], W[-n, 2], W[-1, 1], W[-1, 2], col = gcol, lwd = 1.8)
+}
+for (m in c("CNPE", "UMAP", "LPP")) {
+  Y <- cyc_emb[[m]]; W <- Y[cyc_loop_idx, , drop = FALSE]; W2 <- W[c(2:nc, 1), , drop = FALSE]
+  plot(Y, col = "grey80", pch = 16, cex = 0.7, xlim = range(W[, 1]), ylim = range(W[, 2]),
+       main = paste0(m, ", cycle"), xlab = "", ylab = "", xaxt = "n", yaxt = "n")
+  segments(W[, 1], W[, 2], W2[, 1], W2[, 2], col = ccol, lwd = 2.5)
+  points(W, pch = 21, bg = ccol, col = "black", cex = 1.4)
+}
+par(opar)
+```
+
+```{r session-info, include=FALSE}
+writeLines(capture.output(sessionInfo()), "revision2/out/sessionInfo.txt")
+```

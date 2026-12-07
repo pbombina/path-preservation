@@ -1,0 +1,22 @@
+Warning messages:
+1: package 'Rdimtools' was built under R version 4.4.3 
+2: package 'umap' was built under R version 4.4.3 
+3: package 'diffusionMap' was built under R version 4.4.3 
+4: package 'ClassDiscovery' was built under R version 4.4.3 
+5: package 'oompaBase' was built under R version 4.4.3 
+Warning message:
+package 'TDAstats' was built under R version 4.4.3 
+PCA = MDS check (max distance difference): 9.592327e-14 
+Random projection, mean position of 17 ( 20 projections): linear median 10.875 range 3.75 15.5 | cyclic median 8.75 range 5.5 12.75 
+
+Synthetic line : mean position over 5 data sets (RP = random projection)
+    MDS     SPE  FOSMOD   LPMIP    CNPE    TSNE     PFA CISOMAP      RP    UMAP      DM   SPMDS     DVE  LAPEIG     LPP   PHATE     NNP 
+    2.6     2.8     4.0     4.2     4.6     4.6     6.6     7.8     8.2    10.0    11.0    11.2    13.2    14.8    15.2    15.8    16.0 
+mean tau between densities, per data set: 0.75 0.63 0.76 0.68 0.66 
+agreement (Spearman) of method positions with the real linear structure: 0.39 
+
+Synthetic circle : mean position over 5 data sets (RP = random projection)
+    MDS    CNPE   LPMIP     SPE      DM    TSNE  FOSMOD   SPMDS    UMAP     PFA      RP CISOMAP   PHATE  LAPEIG     LPP     DVE     NNP 
+    1.2     2.4     3.0     3.8     4.6     6.2     7.0     9.6     9.8    10.2    10.2    10.4    12.6    15.2    15.4    15.6    15.6 
+mean tau between densities, per data set: 0.8 0.8 0.69 0.77 0.68 
+agreement (Spearman) of method positions with the real cyclic structure: 0.74 

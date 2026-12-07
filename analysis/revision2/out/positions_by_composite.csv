@@ -1,0 +1,161 @@
+"Structure","Composite","Method","meanpos","min","max"
+"L","Submitted: raw, 12 metrics, Coil high","CNPE",4,1,6
+"L","Submitted: raw, 12 metrics, Coil high","MDS",2,2,5
+"L","Submitted: raw, 12 metrics, Coil high","CISOMAP",7,5,8
+"L","Submitted: raw, 12 metrics, Coil high","DVE",14,11,15
+"L","Submitted: raw, 12 metrics, Coil high","LAPEIG",13,10,15
+"L","Submitted: raw, 12 metrics, Coil high","SPMDS",15,12,16
+"L","Submitted: raw, 12 metrics, Coil high","PHATE",12,9,15
+"L","Submitted: raw, 12 metrics, Coil high","TSNE",3,2,6
+"L","Submitted: raw, 12 metrics, Coil high","FOSMOD",9,9,12
+"L","Submitted: raw, 12 metrics, Coil high","SPE",5,1,7
+"L","Submitted: raw, 12 metrics, Coil high","LPMIP",6,3,6
+"L","Submitted: raw, 12 metrics, Coil high","LPP",16,14,16
+"L","Submitted: raw, 12 metrics, Coil high","PFA",11,8,13
+"L","Submitted: raw, 12 metrics, Coil high","NNP",8,7,9
+"L","Submitted: raw, 12 metrics, Coil high","UMAP",1,1,3
+"L","Submitted: raw, 12 metrics, Coil high","DM",10,8,12
+"L","PRIMARY: aligned, 12 metrics","CNPE",7,3,15
+"L","PRIMARY: aligned, 12 metrics","MDS",5,3,10
+"L","PRIMARY: aligned, 12 metrics","CISOMAP",4,3,10
+"L","PRIMARY: aligned, 12 metrics","DVE",9,4,13
+"L","PRIMARY: aligned, 12 metrics","LAPEIG",3,3,9
+"L","PRIMARY: aligned, 12 metrics","SPMDS",11,4,14
+"L","PRIMARY: aligned, 12 metrics","PHATE",10,3,13
+"L","PRIMARY: aligned, 12 metrics","TSNE",1,1,2
+"L","PRIMARY: aligned, 12 metrics","FOSMOD",8,5,10
+"L","PRIMARY: aligned, 12 metrics","SPE",6,3,11
+"L","PRIMARY: aligned, 12 metrics","LPMIP",13,6,13
+"L","PRIMARY: aligned, 12 metrics","LPP",16,14,16
+"L","PRIMARY: aligned, 12 metrics","PFA",14,10,15
+"L","PRIMARY: aligned, 12 metrics","NNP",15,13,16
+"L","PRIMARY: aligned, 12 metrics","UMAP",2,1,2
+"L","PRIMARY: aligned, 12 metrics","DM",12,5,13
+"L","Aligned on path cells (LS), 12 metrics","CNPE",8,5,13
+"L","Aligned on path cells (LS), 12 metrics","MDS",7,3,9
+"L","Aligned on path cells (LS), 12 metrics","CISOMAP",3,1,7
+"L","Aligned on path cells (LS), 12 metrics","DVE",9,5,12
+"L","Aligned on path cells (LS), 12 metrics","LAPEIG",4,2,8
+"L","Aligned on path cells (LS), 12 metrics","SPMDS",13,9,15
+"L","Aligned on path cells (LS), 12 metrics","PHATE",6,3,11
+"L","Aligned on path cells (LS), 12 metrics","TSNE",1,1,4
+"L","Aligned on path cells (LS), 12 metrics","FOSMOD",11,6,14
+"L","Aligned on path cells (LS), 12 metrics","SPE",5,2,11
+"L","Aligned on path cells (LS), 12 metrics","LPMIP",10,6,13
+"L","Aligned on path cells (LS), 12 metrics","LPP",16,12,16
+"L","Aligned on path cells (LS), 12 metrics","PFA",15,12,16
+"L","Aligned on path cells (LS), 12 metrics","NNP",14,13,16
+"L","Aligned on path cells (LS), 12 metrics","UMAP",2,1,4
+"L","Aligned on path cells (LS), 12 metrics","DM",12,7,14
+"L","Scale-invariant only","CNPE",7,2,11
+"L","Scale-invariant only","MDS",3,1,10
+"L","Scale-invariant only","CISOMAP",4,1,11
+"L","Scale-invariant only","DVE",7,1,11
+"L","Scale-invariant only","LAPEIG",9,2,10
+"L","Scale-invariant only","SPMDS",11,2,12
+"L","Scale-invariant only","PHATE",10,2,12
+"L","Scale-invariant only","TSNE",1,1,6
+"L","Scale-invariant only","FOSMOD",13,13,15
+"L","Scale-invariant only","SPE",12,3,13
+"L","Scale-invariant only","LPMIP",6,3,11
+"L","Scale-invariant only","LPP",15,13,16
+"L","Scale-invariant only","PFA",14,12,16
+"L","Scale-invariant only","NNP",16,14,16
+"L","Scale-invariant only","UMAP",2,1,8
+"L","Scale-invariant only","DM",5,3,10
+"L","Property-balanced (1/3 each)","CNPE",4,1,12
+"L","Property-balanced (1/3 each)","MDS",3,1,9
+"L","Property-balanced (1/3 each)","CISOMAP",6,2,8
+"L","Property-balanced (1/3 each)","DVE",11,9,13
+"L","Property-balanced (1/3 each)","LAPEIG",5,3,8
+"L","Property-balanced (1/3 each)","SPMDS",12,9,14
+"L","Property-balanced (1/3 each)","PHATE",8,4,9
+"L","Property-balanced (1/3 each)","TSNE",2,1,3
+"L","Property-balanced (1/3 each)","FOSMOD",13,9,13
+"L","Property-balanced (1/3 each)","SPE",7,4,7
+"L","Property-balanced (1/3 each)","LPMIP",9,2,12
+"L","Property-balanced (1/3 each)","LPP",16,15,16
+"L","Property-balanced (1/3 each)","PFA",14,6,14
+"L","Property-balanced (1/3 each)","NNP",15,15,16
+"L","Property-balanced (1/3 each)","UMAP",1,1,4
+"L","Property-balanced (1/3 each)","DM",10,8,12
+"C","Submitted: raw, 12 metrics, Coil high","CNPE",1,1,4
+"C","Submitted: raw, 12 metrics, Coil high","MDS",4,4,6
+"C","Submitted: raw, 12 metrics, Coil high","CISOMAP",7,3,8
+"C","Submitted: raw, 12 metrics, Coil high","DVE",16,15,16
+"C","Submitted: raw, 12 metrics, Coil high","LAPEIG",14,13,14
+"C","Submitted: raw, 12 metrics, Coil high","SPMDS",13,10,13
+"C","Submitted: raw, 12 metrics, Coil high","PHATE",8,7,12
+"C","Submitted: raw, 12 metrics, Coil high","TSNE",5,4,6
+"C","Submitted: raw, 12 metrics, Coil high","FOSMOD",12,10,13
+"C","Submitted: raw, 12 metrics, Coil high","SPE",3,2,3
+"C","Submitted: raw, 12 metrics, Coil high","LPMIP",2,1,3
+"C","Submitted: raw, 12 metrics, Coil high","LPP",15,15,16
+"C","Submitted: raw, 12 metrics, Coil high","PFA",11,8,13
+"C","Submitted: raw, 12 metrics, Coil high","NNP",9,8,11
+"C","Submitted: raw, 12 metrics, Coil high","UMAP",6,4,7
+"C","Submitted: raw, 12 metrics, Coil high","DM",10,8,12
+"C","PRIMARY: aligned, 12 metrics","CNPE",1,1,5
+"C","PRIMARY: aligned, 12 metrics","MDS",3,1,3
+"C","PRIMARY: aligned, 12 metrics","CISOMAP",5,2,6
+"C","PRIMARY: aligned, 12 metrics","DVE",11,6,14
+"C","PRIMARY: aligned, 12 metrics","LAPEIG",12,7,14
+"C","PRIMARY: aligned, 12 metrics","SPMDS",13,7,14
+"C","PRIMARY: aligned, 12 metrics","PHATE",6,5,10
+"C","PRIMARY: aligned, 12 metrics","TSNE",7,7,13
+"C","PRIMARY: aligned, 12 metrics","FOSMOD",10,7,14
+"C","PRIMARY: aligned, 12 metrics","SPE",4,2,5
+"C","PRIMARY: aligned, 12 metrics","LPMIP",2,1,4
+"C","PRIMARY: aligned, 12 metrics","LPP",16,16,16
+"C","PRIMARY: aligned, 12 metrics","PFA",9,6,14
+"C","PRIMARY: aligned, 12 metrics","NNP",15,13,15
+"C","PRIMARY: aligned, 12 metrics","UMAP",14,8,14
+"C","PRIMARY: aligned, 12 metrics","DM",8,6,14
+"C","Aligned on path cells (LS), 12 metrics","CNPE",1,1,5
+"C","Aligned on path cells (LS), 12 metrics","MDS",2,1,3
+"C","Aligned on path cells (LS), 12 metrics","CISOMAP",5,2,5
+"C","Aligned on path cells (LS), 12 metrics","DVE",13,9,14
+"C","Aligned on path cells (LS), 12 metrics","LAPEIG",12,8,15
+"C","Aligned on path cells (LS), 12 metrics","SPMDS",10,7,14
+"C","Aligned on path cells (LS), 12 metrics","PHATE",6,6,13
+"C","Aligned on path cells (LS), 12 metrics","TSNE",11,7,13
+"C","Aligned on path cells (LS), 12 metrics","FOSMOD",8,7,14
+"C","Aligned on path cells (LS), 12 metrics","SPE",4,4,5
+"C","Aligned on path cells (LS), 12 metrics","LPMIP",3,1,3
+"C","Aligned on path cells (LS), 12 metrics","LPP",16,15,16
+"C","Aligned on path cells (LS), 12 metrics","PFA",9,6,14
+"C","Aligned on path cells (LS), 12 metrics","NNP",15,11,15
+"C","Aligned on path cells (LS), 12 metrics","UMAP",14,9,14
+"C","Aligned on path cells (LS), 12 metrics","DM",7,6,12
+"C","Scale-invariant only","CNPE",1,1,5
+"C","Scale-invariant only","MDS",3,1,4
+"C","Scale-invariant only","CISOMAP",5,2,7
+"C","Scale-invariant only","DVE",11,8,14
+"C","Scale-invariant only","LAPEIG",9,7,12
+"C","Scale-invariant only","SPMDS",8,5,12
+"C","Scale-invariant only","PHATE",4,2,10
+"C","Scale-invariant only","TSNE",11,6,13
+"C","Scale-invariant only","FOSMOD",14,13,14
+"C","Scale-invariant only","SPE",6,4,8
+"C","Scale-invariant only","LPMIP",2,1,4
+"C","Scale-invariant only","LPP",16,14,16
+"C","Scale-invariant only","PFA",13,10,15
+"C","Scale-invariant only","NNP",15,15,16
+"C","Scale-invariant only","UMAP",10,8,13
+"C","Scale-invariant only","DM",7,6,9
+"C","Property-balanced (1/3 each)","CNPE",4,1,8
+"C","Property-balanced (1/3 each)","MDS",3,2,6
+"C","Property-balanced (1/3 each)","CISOMAP",7,2,11
+"C","Property-balanced (1/3 each)","DVE",6,4,9
+"C","Property-balanced (1/3 each)","LAPEIG",8,2,11
+"C","Property-balanced (1/3 each)","SPMDS",11,7,12
+"C","Property-balanced (1/3 each)","PHATE",1,1,10
+"C","Property-balanced (1/3 each)","TSNE",5,1,10
+"C","Property-balanced (1/3 each)","FOSMOD",14,13,15
+"C","Property-balanced (1/3 each)","SPE",9,5,11
+"C","Property-balanced (1/3 each)","LPMIP",2,1,7
+"C","Property-balanced (1/3 each)","LPP",16,16,16
+"C","Property-balanced (1/3 each)","PFA",13,13,14
+"C","Property-balanced (1/3 each)","NNP",15,14,15
+"C","Property-balanced (1/3 each)","UMAP",10,1,12
+"C","Property-balanced (1/3 each)","DM",12,6,12

@@ -50,6 +50,14 @@ See the vignette for a full walk-through: `vignette("CAVA", package = "Preservat
 For the distance and neighborhood metrics, see
 [doi:10.1101/2025.04.28.651069](https://doi.org/10.1101/2025.04.28.651069).
 
+## Analysis code for the reference-density study
+
+The folder [`analysis/`](analysis/) holds the code, processed inputs and stored embeddings that
+reproduce Bombina and Coombes, "Sensitivity of Path-Preservation Rankings to Reference-Path Density
+and Embedding Scale Under Dimensionality Reduction" (manuscript CSBJ-D-26-01143). It also contains
+corrected versions of `CrossingNorm`, `Contact` and the argument order of the `Cyclic*` functions
+used there; see [`analysis/README.md`](analysis/README.md). The folder is not part of the R package.
+
 ## License
 
 Apache License 2.0

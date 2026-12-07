@@ -1,0 +1,26 @@
+Warning messages:
+1: package 'Rdimtools' was built under R version 4.4.3 
+2: package 'umap' was built under R version 4.4.3 
+3: package 'diffusionMap' was built under R version 4.4.3 
+4: package 'ClassDiscovery' was built under R version 4.4.3 
+5: package 'oompaBase' was built under R version 4.4.3 
+Warning message:
+package 'TDA' was built under R version 4.4.3 
+
+== perm : finished 20 of 20 ; errors 0 
+caps used: 5 x20 ; runs with a class still at the last cap: 0 
+simple closed cycle: 16 ; no representative: 0 ; not a simple closed loop: 4 
+same birth and death as the paper's class: 20 
+distinct node sets among simple cycles: 16 
+edges per cycle: 15 14 14 13 20 25 17 17 18 17 19 19 14 23 17 18 17 15 22 13 
+nodes shared with the paper's 15: 11 10 8 9 10 10 6 10 11 10 7 11 10 11 10 7 
+persistence: 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 0.68 
+
+== sub : finished 20 of 20 ; errors 0 
+caps used: 5 x20 ; runs with a class still at the last cap: 0 
+simple closed cycle: 19 ; no representative: 0 ; not a simple closed loop: 1 
+same birth and death as the paper's class: 11 
+distinct node sets among simple cycles: 18 
+edges per cycle: 15 11 16 16 15 15 17 14 16 14 18 19 15 18 13 18 13 16 14 10 
+nodes shared with the paper's 15: 15 4 11 11 14 14 14 14 14 14 10 12 14 13 14 12 10 13 0 
+persistence: 0.68 0.63 0.75 0.75 0.68 0.68 0.68 0.68 0.68 0.68 0.56 0.75 0.68 0.68 0.67 0.68 0.67 0.68 0.68 0.56 

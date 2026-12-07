@@ -1,0 +1,21 @@
+Warning messages:
+1: package 'Rdimtools' was built under R version 4.4.3 
+2: package 'umap' was built under R version 4.4.3 
+3: package 'diffusionMap' was built under R version 4.4.3 
+4: package 'ClassDiscovery' was built under R version 4.4.3 
+5: package 'oompaBase' was built under R version 4.4.3 
+L done
+C done
+ Structure                                       Design tau_between_settings_mean tau_min tau_ends reversed_pairs_mean max_pos_range replicate_tau_smallest_n replicate_tau_mean
+         L A: number of cells varies, width fixed (10%)                      0.71    0.53     0.53               0.144             8                     0.46               0.59
+         L       B: width varies, number of cells fixed                      0.73    0.26     0.41               0.132            11                     0.54               0.45
+         C A: number of cells varies, width fixed (10%)                      0.81    0.68     0.69               0.094             6                     0.65               0.71
+         C       B: width varies, number of cells fixed                      0.82    0.59     0.64               0.088             7                     0.70               0.70
+
+ L design A, replicate-to-replicate tau by n:
+  31   62   93  155  217  310 
+0.46 0.54 0.58 0.68 0.67   NA 
+
+ C design A, replicate-to-replicate tau by n:
+  38   62   87  122  157  195 
+0.65 0.69 0.71 0.74 0.78   NA 

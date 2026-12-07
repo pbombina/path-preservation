@@ -1,0 +1,34 @@
+
+Attaching package: 'dplyr'
+
+The following object is masked from 'package:kableExtra':
+
+    group_rows
+
+The following objects are masked from 'package:stats':
+
+    filter, lag
+
+The following objects are masked from 'package:base':
+
+    intersect, setdiff, setequal, union
+
+There were 14 warnings (use warnings() to see them)
+
+linear: max |v07 - 02_main| = 2.546921e-14 
+cyclic: max |v07 - 02_main| = 8.881784e-16 
+composite differences (linear, cyclic): 0 0 
+rho ends: 0.5280242 0.8807069  max position range: 12 8 
+top/bottom separated? linear FALSE ( TSNE UMAP LAPEIG CISOMAP MDS SPE | DM LPMIP PFA NNP LPP ) cyclic TRUE ( CNPE LPMIP MDS SPE | SPMDS UMAP NNP LPP )
+
+Invariant metrics used for TopoAE: linear CurvRatio CurvSpear SegLenSpear SpatDistSpear Contact CrossingNorm 
+  cyclic CurvRatio CurvSpear SegLenSpear SpatDistSpear RadSpreadPres Contact CrossingNorm 
+ Seed Method LinPos LinPosInv LinSDS LinCross CycPos CycPosInv CycSDS CycCross
+    1 TOPOAE    3.9       2.4  0.840   0.0125   2.45      2.36  0.828  0.00000
+    1     AE    3.4       5.6  0.661   0.0276   7.36      7.45  0.722  0.00000
+    2 TOPOAE    5.1       4.0  0.833   0.0129   4.00      4.36  0.825  0.01333
+    2     AE    2.7       5.7  0.638   0.0248   9.55      8.82  0.709  0.00889
+    3 TOPOAE    3.8       1.9  0.834   0.0135   2.73      3.82  0.838  0.00000
+    3     AE    3.7       4.1  0.723   0.0239   9.27     14.00  0.619  0.00444
+TopoAE better than AE, SpatDistSpear: 6 of 6; invariant position: 6 of 6
+lin 12-metric position TopoAE 3.8 5.1 AE 2.7 3.7 | cyc TopoAE 2.454545 4 AE 7.363636 9.545455 

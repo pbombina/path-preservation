@@ -1,0 +1,46 @@
+Warning messages:
+1: package 'Rdimtools' was built under R version 4.4.3 
+2: package 'umap' was built under R version 4.4.3 
+3: package 'diffusionMap' was built under R version 4.4.3 
+4: package 'ClassDiscovery' was built under R version 4.4.3 
+5: package 'oompaBase' was built under R version 4.4.3 
+
+ L : position by mean composite (min-max over densities)
+        submitted  primary    path-LS    invariant  balanced  
+TSNE    3 (2-6)    1 (1-2)    1 (1-4)    1 (1-6)    2 (1-3)   
+UMAP    1 (1-3)    2 (1-2)    2 (1-4)    2 (1-8)    1 (1-4)   
+LAPEIG  13 (10-15) 3 (3-9)    4 (2-8)    9 (2-10)   5 (3-8)   
+CISOMAP 7 (5-8)    4 (3-10)   3 (1-7)    4 (1-11)   6 (2-8)   
+MDS     2 (2-5)    5 (3-10)   7 (3-9)    3 (1-10)   3 (1-9)   
+SPE     5 (1-7)    6 (3-11)   5 (2-11)   12 (3-13)  7 (4-7)   
+CNPE    4 (1-6)    7 (3-15)   8 (5-13)   7 (2-11)   4 (1-12)  
+FOSMOD  9 (9-12)   8 (5-10)   11 (6-14)  13 (13-15) 13 (9-13) 
+DVE     14 (11-15) 9 (4-13)   9 (5-12)   7 (1-11)   11 (9-13) 
+PHATE   12 (9-15)  10 (3-13)  6 (3-11)   10 (2-12)  8 (4-9)   
+SPMDS   15 (12-16) 11 (4-14)  13 (9-15)  11 (2-12)  12 (9-14) 
+DM      10 (8-12)  12 (5-13)  12 (7-14)  5 (3-10)   10 (8-12) 
+LPMIP   6 (3-6)    13 (6-13)  10 (6-13)  6 (3-11)   9 (2-12)  
+PFA     11 (8-13)  14 (10-15) 15 (12-16) 14 (12-16) 14 (6-14) 
+NNP     8 (7-9)    15 (13-16) 14 (13-16) 16 (14-16) 15 (15-16)
+LPP     16 (14-16) 16 (14-16) 16 (12-16) 15 (13-16) 16 (15-16)
+
+ C : position by mean composite (min-max over densities)
+        submitted  primary    path-LS    invariant  balanced  
+CNPE    1 (1-4)    1 (1-5)    1 (1-5)    1 (1-5)    4 (1-8)   
+LPMIP   2 (1-3)    2 (1-4)    3 (1-3)    2 (1-4)    2 (1-7)   
+MDS     4 (4-6)    3 (1-3)    2 (1-3)    3 (1-4)    3 (2-6)   
+SPE     3 (2-3)    4 (2-5)    4 (4-5)    6 (4-8)    9 (5-11)  
+CISOMAP 7 (3-8)    5 (2-6)    5 (2-5)    5 (2-7)    7 (2-11)  
+PHATE   8 (7-12)   6 (5-10)   6 (6-13)   4 (2-10)   1 (1-10)  
+TSNE    5 (4-6)    7 (7-13)   11 (7-13)  11 (6-13)  5 (1-10)  
+DM      10 (8-12)  8 (6-14)   7 (6-12)   7 (6-9)    12 (6-12) 
+PFA     11 (8-13)  9 (6-14)   9 (6-14)   13 (10-15) 13 (13-14)
+FOSMOD  12 (10-13) 10 (7-14)  8 (7-14)   14 (13-14) 14 (13-15)
+DVE     16 (15-16) 11 (6-14)  13 (9-14)  11 (8-14)  6 (4-9)   
+LAPEIG  14 (13-14) 12 (7-14)  12 (8-15)  9 (7-12)   8 (2-11)  
+SPMDS   13 (10-13) 13 (7-14)  10 (7-14)  8 (5-12)   11 (7-12) 
+UMAP    6 (4-7)    14 (8-14)  14 (9-14)  10 (8-13)  10 (1-12) 
+NNP     9 (8-11)   15 (13-15) 15 (11-15) 15 (15-16) 15 (14-15)
+LPP     15 (15-16) 16 (16-16) 16 (15-16) 16 (14-16) 16 (16-16)
+
+PCA/MDS linear: scale factor global 2 ; least squares on path cells 1.56 (1 = unchanged)

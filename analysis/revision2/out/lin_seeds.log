@@ -1,0 +1,11 @@
+Warning messages:
+1: package 'Rdimtools' was built under R version 4.4.3 
+2: package 'umap' was built under R version 4.4.3 
+3: package 'diffusionMap' was built under R version 4.4.3 
+4: package 'ClassDiscovery' was built under R version 4.4.3 
+5: package 'oompaBase' was built under R version 4.4.3 
+UMAP 130 s
+TSNE 268 s
+SPE 7 s
+SPMDS 807 s
+NNP 1049 s
